@@ -18,6 +18,9 @@ import * as draftItem from '../../app/api/v1/drafts/[id]/route';
 import * as draftSend from '../../app/api/v1/drafts/[id]/send/route';
 import * as attachmentUpload from '../../app/api/v1/attachments/route';
 import * as attachmentDownload from '../../app/api/v1/messages/[id]/attachments/[attachmentId]/route';
+import * as settingsRoute from '../../app/api/v1/settings/route';
+import * as searchRoute from '../../app/api/v1/search/route';
+import * as relatedRoute from '../../app/api/v1/messages/[id]/related/route';
 import * as webhook from '../../app/webhook/gmail/route';
 import * as renewWatch from '../../app/api/cron/renew-watch/route';
 
@@ -50,6 +53,9 @@ const ROUTES: Route[] = [
   { pattern: /^\/api\/v1\/drafts\/([^/]+)$/, params: ['id'], module: draftItem },
   { pattern: /^\/api\/v1\/attachments$/, params: [], module: attachmentUpload },
   { pattern: /^\/api\/v1\/messages\/([^/]+)\/attachments\/([^/]+)$/, params: ['id', 'attachmentId'], module: attachmentDownload },
+  { pattern: /^\/api\/v1\/settings$/, params: [], module: settingsRoute },
+  { pattern: /^\/api\/v1\/search$/, params: [], module: searchRoute },
+  { pattern: /^\/api\/v1\/messages\/([^/]+)\/related$/, params: ['id'], module: relatedRoute },
   { pattern: /^\/webhook\/gmail$/, params: [], module: webhook },
   { pattern: /^\/api\/cron\/renew-watch$/, params: [], module: renewWatch },
 ];

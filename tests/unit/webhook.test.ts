@@ -25,6 +25,7 @@ const baseUser: UserRecord = {
   watchExpiry: null,
   reauthRequired: false,
   lastSyncedAt: null,
+  aiEnabled: false,
 };
 
 function gmailMessage(id: string): GmailMessage {

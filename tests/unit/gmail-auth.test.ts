@@ -84,6 +84,9 @@ class FakeClient extends EventEmitter implements OAuth2ClientLike {
 
 class MemoryUsersStore implements UsersStore {
   readonly rows = new Map<string, UserRecord>();
+  async setAiEnabled(): Promise<void> {
+    return;
+  }
   upsertCount = 0;
   constructor(private readonly writeDelayMs = 0) {}
 
@@ -104,6 +107,7 @@ class MemoryUsersStore implements UsersStore {
       watchExpiry: existing?.watchExpiry ?? null,
       reauthRequired: false,
       lastSyncedAt: null,
+      aiEnabled: existing?.aiEnabled ?? false,
     };
     this.rows.set(input.googleId, row);
     return row;

@@ -6,6 +6,9 @@ import { createSupabaseMessagesStore } from '../../../src/db/messages';
 import { createSupabaseUsersStore, type UserRecord } from '../../../src/db/users';
 import { GmailAuth, handleOAuthCallback, type OAuthClientFactory } from '../../../src/providers/gmail/auth';
 import { encryptToken, tokenAad } from '../../../src/providers/gmail/crypto';
+import { createSupabaseLimits } from '../../../src/limits';
+import { createSupabaseMemoryStore } from '../../../src/memory/store';
+import { FakeEmbedder } from '../../helpers/ai-fakes';
 import { FakeOAuthClient, defaultBehavior, type OAuthBehavior } from '../../helpers/fake-oauth';
 import { FakeAttachments, makeMailbox, type FakeMailboxState } from '../../helpers/fakes';
 import { signSessionToken } from '../../../src/middleware/auth';
@@ -78,6 +81,9 @@ export function bearerFor(userId: string, now: Date = new Date()): string {
 }
 
 export interface LiveHarness {
+  embedder: FakeEmbedder;
+  /** Awaits background work the app scheduled (indexing, backfill). */
+  flush(): Promise<void>;
   app: App;
   /** Controls what the fake Gmail does (messages in the mailbox, failures, calls made). */
   mailbox: FakeMailboxState;
@@ -137,11 +143,19 @@ export function makeLiveApp(identity: { googleId: string; email: string } = newI
         (u) => u.googleId.startsWith(`itest-${RUN_ID}-`) && (cronScope.value === null || cronScope.value.includes(u.googleId)),
       ),
   };
+  const embedder = new FakeEmbedder();
+  const pending: Array<Promise<unknown>> = [];
   const app: App = {
     config,
     users: scopedUsers,
     messages,
     attachments: new FakeAttachments(),
+    memory: createSupabaseMemoryStore(),
+    embedder,
+    limits: createSupabaseLimits(),
+    background: (work) => {
+      pending.push(work);
+    },
     oauth: {
       authorizationUrl: (state) => new GmailAuth(config.google, newClient).getAuthorizationUrl({ state }),
       completeCallback: async (code) => {
@@ -158,6 +172,10 @@ export function makeLiveApp(identity: { googleId: string; email: string } = newI
   };
   return {
     app,
+    embedder,
+    flush: async () => {
+      while (pending.length > 0) await pending.shift();
+    },
     mailbox,
     oauth,
     clients,

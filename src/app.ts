@@ -1,5 +1,10 @@
 import { createSupabaseMessagesStore, type MessageReader, type MessagesStore } from './db/messages';
 import { createSupabaseAttachmentStore, type AttachmentStore } from './storage/attachments';
+import { waitUntil } from '@vercel/functions';
+import { createEdgeEmbedder, type Embedder } from './memory/embedder';
+import { withIndexing } from './memory/indexing-store';
+import { createSupabaseMemoryStore, type MemoryStore } from './memory/store';
+import { createSupabaseLimits, type Limits } from './limits';
 import { createSupabaseUsersStore, type UserRecord, type UsersStore } from './db/users';
 import { loadConfig, type AppConfig } from './config';
 import { ProviderError } from './providers/errors';
@@ -12,6 +17,11 @@ export interface App {
   users: UsersStore;
   messages: MessagesStore & MessageReader;
   attachments: AttachmentStore;
+  memory: MemoryStore;
+  embedder: Embedder;
+  limits: Limits;
+  /** Runs work after the response (Vercel waitUntil); it must never reject. */
+  background(work: Promise<unknown>): void;
   oauth: {
     authorizationUrl(state: string): string;
     /** Exchanges the code, stores the encrypted tokens, registers the watch. Throws NoRefreshTokenError / ProviderError. */
@@ -24,13 +34,27 @@ export interface App {
 
 export function createApp(config: AppConfig = loadConfig()): App {
   const users = createSupabaseUsersStore();
-  const messages = createSupabaseMessagesStore();
+  const memory = createSupabaseMemoryStore();
+  const embedder = createEdgeEmbedder(process.env.SUPABASE_URL ?? '', process.env.SUPABASE_SERVICE_ROLE_KEY ?? '');
+  const background = (work: Promise<unknown>): void => {
+    try {
+      waitUntil(work);
+    } catch {
+      void work;
+    }
+  };
+  const log = (message: string, detail?: unknown): void => console.error(message, detail ?? '');
+  const messages = withIndexing(createSupabaseMessagesStore(), { users, memory, embedder, background, log });
   const auth = new GmailAuth(config.google);
   return {
     config,
     users,
     messages,
     attachments: createSupabaseAttachmentStore(),
+    memory,
+    embedder,
+    limits: createSupabaseLimits(),
+    background,
     oauth: {
       authorizationUrl: (state) => auth.getAuthorizationUrl({ state }),
       completeCallback: async (code) => {
@@ -40,7 +64,7 @@ export function createApp(config: AppConfig = loadConfig()): App {
     },
     openMailbox: createMailboxOpener({ config: config.google, users, pubsubTopic: config.pubsubTopic }),
     now: () => new Date(),
-    log: (message, detail) => console.error(message, detail ?? ''),
+    log,
   };
 }
 

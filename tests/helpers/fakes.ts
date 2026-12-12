@@ -3,6 +3,7 @@ import { toMessageRow, type ListFilter, type MessageReader, type MessageRow, typ
 import type { UserRecord, UsersStore } from '../../src/db/users';
 import { ProviderError } from '../../src/providers/errors';
 import type { OpenedMailbox } from '../../src/providers/gmail/session';
+import { FakeEmbedder, FakeLimits, FakeMemory } from './ai-fakes';
 import { AttachmentMissingError, type AttachmentStore, type UploadTicket } from '../../src/storage/attachments';
 import type { ChangeSet, DraftInput, LabelInfo, OutgoingAttachment, ProviderMessage, ReadStateResult, SendInput } from '../../src/types/provider';
 
@@ -46,6 +47,7 @@ export function makeUser(overrides: Partial<UserRecord> = {}): UserRecord {
     watchExpiry: null,
     reauthRequired: false,
     lastSyncedAt: null,
+    aiEnabled: false,
     ...overrides,
   };
 }
@@ -82,6 +84,10 @@ export class FakeUsers implements UsersStore {
   }
   async setReauthRequired(googleId: string, required: boolean): Promise<void> {
     for (const [id, u] of this.rows) if (u.googleId === googleId) this.rows.set(id, { ...u, reauthRequired: required });
+  }
+  async setAiEnabled(userId: string, enabled: boolean): Promise<void> {
+    const u = this.rows.get(userId);
+    if (u) this.rows.set(userId, { ...u, aiEnabled: enabled });
   }
 }
 
@@ -297,6 +303,11 @@ export function makeMailbox(state: FakeMailboxState, user?: UserRecord): OpenedM
 
 export interface Harness {
   app: App;
+  memory: FakeMemory;
+  embedder: FakeEmbedder;
+  limits: FakeLimits;
+  /** Background work the app scheduled, awaited by `flush()`. */
+  flush(): Promise<void>;
   attachments: FakeAttachments;
   users: FakeUsers;
   messages: FakeMessages;
@@ -309,6 +320,10 @@ export function makeHarness(options: { users?: UserRecord[]; completeCallback?: 
   const users = new FakeUsers(options.users ?? [makeUser({ lastSyncedAt: '2024-05-05T00:00:00.000Z' })]);
   const messages = new FakeMessages();
   const attachments = new FakeAttachments();
+  const memory = new FakeMemory();
+  const embedder = new FakeEmbedder();
+  const limits = new FakeLimits();
+  const pending: Array<Promise<unknown>> = [];
   const mailbox: FakeMailboxState = { inbox: [], calls: [], sent: [], modified: [], flushes: 0 };
   const now = { value: new Date('2024-05-05T00:00:30.000Z') }; // 30 s after the default lastSyncedAt: fresh
   const logs: string[] = [];
@@ -324,6 +339,12 @@ export function makeHarness(options: { users?: UserRecord[]; completeCallback?: 
     users,
     messages,
     attachments,
+    memory,
+    embedder,
+    limits,
+    background: (work) => {
+      pending.push(work);
+    },
     oauth: {
       authorizationUrl: (state) => `https://accounts.google.com/o/oauth2/v2/auth?state=${encodeURIComponent(state)}&access_type=offline`,
       completeCallback: options.completeCallback ?? (async () => ({ user: [...users.rows.values()][0] })),
@@ -335,5 +356,8 @@ export function makeHarness(options: { users?: UserRecord[]; completeCallback?: 
     now: () => now.value,
     log: (message, detail) => logs.push(`${message} ${typeof detail === 'string' ? detail : ''}`.trim()),
   };
-  return { app, attachments, users, messages, mailbox, logs, now };
+  const flush = async (): Promise<void> => {
+    while (pending.length > 0) await pending.shift();
+  };
+  return { app, memory, embedder, limits, flush, attachments, users, messages, mailbox, logs, now };
 }

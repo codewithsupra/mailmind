@@ -14,6 +14,8 @@ export interface UserRecord {
   reauthRequired: boolean;
   /** ISO 8601 time of the last completed sync; null before the first one. */
   lastSyncedAt: string | null;
+  /** The user opted in to AI features (embedding mail, sending excerpts to the model). Off by default. */
+  aiEnabled: boolean;
 }
 
 export interface UpsertUserInput {
@@ -63,6 +65,7 @@ export interface UsersStore {
   /** Records the change cursor (history_id) and last_synced_at after a sync. */
   saveSyncState(googleId: string, state: SyncState): Promise<void>;
   setReauthRequired(googleId: string, required: boolean): Promise<void>;
+  setAiEnabled(userId: string, enabled: boolean): Promise<void>;
 }
 
 interface UserRow {
@@ -76,10 +79,11 @@ interface UserRow {
   watch_expiry: string | null;
   reauth_required: boolean;
   last_synced_at: string | null;
+  ai_enabled: boolean;
 }
 
 const COLUMNS =
-  'id, google_id, email, access_token_encrypted, refresh_token_encrypted, token_expiry, history_id, watch_expiry, reauth_required, last_synced_at';
+  'id, google_id, email, access_token_encrypted, refresh_token_encrypted, token_expiry, history_id, watch_expiry, reauth_required, last_synced_at, ai_enabled';
 
 function toRecord(row: UserRow): UserRecord {
   return {
@@ -93,6 +97,7 @@ function toRecord(row: UserRow): UserRecord {
     watchExpiry: row.watch_expiry,
     reauthRequired: row.reauth_required,
     lastSyncedAt: row.last_synced_at,
+    aiEnabled: row.ai_enabled,
   };
 }
 
@@ -197,6 +202,11 @@ export function createSupabaseUsersStore(client: SupabaseClient = getSupabase())
     async setReauthRequired(googleId, required) {
       const { error } = await client.from('users').update({ reauth_required: required }).eq('google_id', googleId);
       if (error) fail('setReauthRequired', error);
+    },
+
+    async setAiEnabled(userId, enabled) {
+      const { error } = await client.from('users').update({ ai_enabled: enabled }).eq('id', userId);
+      if (error) fail('setAiEnabled', error);
     },
   };
 }

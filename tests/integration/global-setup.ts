@@ -4,7 +4,10 @@ import { loadSupabaseEnv } from './env';
 // Every column the engine reads or writes, per CONTRACT.md §5.
 const REQUIRED: Record<string, string> = {
   users:
-    'id, google_id, email, access_token_encrypted, refresh_token_encrypted, token_expiry, history_id, watch_expiry, reauth_required, last_synced_at',
+    'id, google_id, email, access_token_encrypted, refresh_token_encrypted, token_expiry, history_id, watch_expiry, reauth_required, last_synced_at, ai_enabled',
+  message_chunks: 'user_id, gmail_id, chunk_index, content, embedding',
+  rate_limits: 'user_id, bucket, window_start, hits',
+  ai_usage: 'user_id, day, tokens',
   messages:
     'user_id, gmail_id, thread_id, history_id, from_name, from_address, to_address, cc, bcc, subject, date_header, message_id_header, in_reply_to, body_plain, body_html, snippet, label_ids, is_read, is_starred, internal_date, size_estimate, draft_id, attachments, synced_at',
 };

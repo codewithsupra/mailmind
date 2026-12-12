@@ -59,6 +59,8 @@ type ErrorResponse = {
 | `CURSOR_INVALID` | 400 | Pagination cursor malformed or from a different filter set |
 | `NOT_FOUND` | 404 | Message does not exist for this user |
 | `METHOD_NOT_ALLOWED` | 405 | The route does not accept this HTTP method; the `Allow` header lists the accepted ones |
+| `AI_DISABLED` | 403 | The user has not turned AI features on (`PATCH /api/v1/settings`) |
+| `RATE_LIMITED` | 429 | More than the per-minute limit for an AI route; `details.retryAfterSeconds` |
 | `ATTACHMENT_TOO_LARGE` | 413 | An attachment is over the limit: an upload over 25 MB, or a download over 4 MB (the function response limit) |
 | `OAUTH_STATE_MISMATCH` | 400 | `state` missing, expired, or not a valid signed state issued by the start route |
 | `OAUTH_CODE_INVALID` | 400 | Google rejected the authorization `code` |
@@ -413,6 +415,18 @@ A draft is a Gmail draft whose message is also stored (label `DRAFT`, `draftId` 
 
 **Errors:** `UNAUTHENTICATED` (401), `VALIDATION_FAILED` (400: bad upload request, or `attachmentIds` not an array of ids, unknown or another user's id, duplicates, more than 10, over 18 MB; `details.fields.attachmentIds`), `ATTACHMENT_TOO_LARGE` (413), `NOT_FOUND` (404: unknown message, or an attachment the message does not have), `GMAIL_TOKEN_REVOKED` (401), `GMAIL_RATE_LIMITED` (429), `GMAIL_UPSTREAM_ERROR` (502), `INTERNAL_ERROR` (500).
 
+### 4.15 Settings, semantic search and related mail
+
+**Settings.** `GET /api/v1/settings` → `{ settings: { aiEnabled: boolean } }`. `PATCH /api/v1/settings` with `{ aiEnabled: boolean }` (anything else is `VALIDATION_FAILED`) → the same shape. AI is **off by default**. Switching it on embeds the 200 most recent stored messages in the background and from then on every synced message is embedded after it is written; switching it off deletes every stored embedding (the mail stays). Drafts, spam and trash are never embedded. Message text is embedded inside Supabase by the `embed` Edge Function (gte-small, 384 dimensions); nothing is sent to a third party for search.
+
+**Search.** `GET /api/v1/search?q=<1–500 chars>&limit=<1–20, default 10>` → `{ results: [{ message: Message, score: number, excerpt: string }] }`, best first. `score` is cosine similarity (0–1) of the best-matching passage and `excerpt` is that passage. Messages are chunked (about 1,200 characters, 150 overlap, at most 6 per message) and the subject and sender are part of the first chunk.
+
+**Related.** `GET /api/v1/messages/:id/related?limit=` → the same `results` shape: the stored messages most like this one, never including itself. Empty when the message is not indexed yet.
+
+Both read routes require the user to have AI on and allow 30 requests per minute per user (fixed window, stored in Postgres).
+
+**Errors:** `UNAUTHENTICATED` (401), `VALIDATION_FAILED` (400: `q`, `limit` or `aiEnabled`), `AI_DISABLED` (403), `RATE_LIMITED` (429), `NOT_FOUND` (404: related for an unknown message), `METHOD_NOT_ALLOWED` (405), `INTERNAL_ERROR` (500).
+
 ## 5. Data model — stored message
 
 Table `messages`. One row per Gmail message per user. Source paths refer to the Gmail API `users.messages.get` response with `format=full`.
@@ -449,7 +463,7 @@ The initial sync upserts with conflict target `(user_id, gmail_id)` (Gmail ids a
 
 Required indexes: `UNIQUE (user_id, gmail_id)`; `(user_id, internal_date DESC, gmail_id DESC)` for list paging; partial `(user_id, internal_date DESC) WHERE NOT is_read` for the unread filter; GIN on `label_ids`.
 
-Account state lives on the `users` table (columns defined by the schema session, constrained by this contract): `id uuid` PK, `google_id text` UNIQUE NOT NULL (Google's `sub`; the upsert conflict target), `email text`, `access_token_encrypted text`, `refresh_token_encrypted text` (both `v1:...` ciphertext, never plaintext, and `text` rather than `bytea` to avoid bytea transport quirks through supabase-js), `token_expiry timestamptz`, `history_id text`, `watch_expiry timestamptz`, `reauth_required boolean` NOT NULL default false (set when Gmail reports the refresh token revoked; cleared when the user completes OAuth again), `last_synced_at timestamptz`, `created_at`, `updated_at`. There is no separate accounts table. `watch_expiry` comes from the `watch` response's `expiration` (epoch milliseconds) and `history_id` from its `historyId`; Gmail returns no watch resource id, so none is stored.
+Account state lives on the `users` table (columns defined by the schema session, constrained by this contract): `id uuid` PK, `google_id text` UNIQUE NOT NULL (Google's `sub`; the upsert conflict target), `email text`, `access_token_encrypted text`, `refresh_token_encrypted text` (both `v1:...` ciphertext, never plaintext, and `text` rather than `bytea` to avoid bytea transport quirks through supabase-js), `token_expiry timestamptz`, `history_id text`, `watch_expiry timestamptz`, `reauth_required boolean` NOT NULL default false (set when Gmail reports the refresh token revoked; cleared when the user completes OAuth again), `last_synced_at timestamptz`, `ai_enabled boolean` NOT NULL default false (the AI opt-in, §4.15), `created_at`, `updated_at`. There is no separate accounts table. Migration 0005 also adds `message_chunks (user_id, gmail_id, chunk_index, content, embedding vector(384))` (cascade-deleted with the message, HNSW inner-product index), `rate_limits (user_id, bucket, window_start, hits)` and `ai_usage (user_id, day, tokens)`, with the functions `match_messages`, `related_messages`, `hit_rate_limit` and `add_ai_tokens`; all are reachable only with the service role. `watch_expiry` comes from the `watch` response's `expiration` (epoch milliseconds) and `history_id` from its `historyId`; Gmail returns no watch resource id, so none is stored.
 
 API ↔ column mapping: `Message.id` = `gmail_id`; `from` = (`from_name`, `from_address`); `to` = `to_address`; `date` = `date_header`; `messageIdHeader` = `message_id_header`; `text`/`html` = `body_plain`/`body_html`; `isRead` = `is_read`; `isStarred` = `is_starred`; timestamps serialized as ISO 8601 UTC.
 
