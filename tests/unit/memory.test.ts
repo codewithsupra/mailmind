@@ -179,7 +179,7 @@ describe('GET /api/v1/messages/:id/related', () => {
 describe('/api/v1/settings', () => {
   it('reads the flag', async () => {
     const res = await request(server).get('/api/v1/settings').set('Authorization', auth());
-    expect(res.body).toEqual({ settings: { aiEnabled: true } });
+    expect(res.body).toEqual({ settings: { aiEnabled: true, demo: false } });
   });
   it('enabling backfills recent mail in the background', async () => {
     h.users.rows.set('u1', { ...h.users.rows.get('u1')!, aiEnabled: false });

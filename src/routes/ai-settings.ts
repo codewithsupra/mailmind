@@ -1,4 +1,5 @@
 import type { App } from '../app';
+import { isDemoUser } from '../demo/mailbox';
 import { ApiError } from '../http/envelope';
 import type { Handler } from '../http/types';
 import { withAuth } from '../middleware/auth';
@@ -15,7 +16,7 @@ export function settingsHandler(getApp: () => App): Handler {
     async (req, { userId }) => {
       const app = getApp();
       const user = await requireUser(app, userId);
-      if (req.method === 'GET') return { status: 200, body: { settings: { aiEnabled: user.aiEnabled } } };
+      if (req.method === 'GET') return { status: 200, body: { settings: { aiEnabled: user.aiEnabled, demo: isDemoUser(user) } } };
       if (req.method !== 'PATCH') throw new ApiError('METHOD_NOT_ALLOWED', 'Use GET or PATCH for this route.');
       const body = req.body as { aiEnabled?: unknown } | null | undefined;
       if (typeof body?.aiEnabled !== 'boolean') {

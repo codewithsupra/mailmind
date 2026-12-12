@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { api, ApiClientError, captureTokenFromUrl, clearToken, friendlyError, signInUrl } from '../../lib/api';
+import { api, ApiClientError, captureTokenFromUrl, clearToken, friendlyError, signInUrl, startDemo } from '../../lib/api';
 import { quoted, replySubject } from '../../lib/format';
 import type { ComposeInit, LabelInfo, Message, Priority } from '../../lib/types';
 import { Compose } from './Compose';
@@ -37,6 +37,19 @@ export function MailApp() {
 }
 
 function Landing() {
+  const [starting, setStarting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  async function tryDemo(): Promise<void> {
+    setStarting(true);
+    setError(null);
+    try {
+      await startDemo();
+      window.location.reload();
+    } catch (err) {
+      setError(friendlyError(err));
+      setStarting(false);
+    }
+  }
   return (
     <main className="landing">
       <div className="landing-card glass glass-high">
@@ -47,7 +60,10 @@ function Landing() {
           <li>Search by meaning, summaries, reply drafts, priorities</li>
           <li>AI is opt-in and never sends anything for you</li>
         </ul>
-        <a className="btn primary" style={{ justifyContent: 'center', textDecoration: 'none', color: 'inherit' }} href={signInUrl()}>Sign in with Google</a>
+        <button className="btn primary" style={{ justifyContent: 'center' }} disabled={starting} onClick={() => void tryDemo()}>{starting ? 'Preparing your demo mailbox…' : 'Try the demo, no sign-in'}</button>
+        {error && <div className="banner" role="alert">{error}</div>}
+        <span className="muted" style={{ fontSize: 12, marginTop: -8 }}>A private sample mailbox of about 200 emails. Nothing is sent anywhere, and it is deleted after 24 hours.</span>
+        <a className="btn" style={{ justifyContent: 'center', textDecoration: 'none', color: 'inherit' }} href={signInUrl()}>Sign in with Google</a>
         <span className="muted" style={{ fontSize: 12 }}>MailMind asks for permission to read, send and organise your Gmail. You can revoke it any time in your Google account.</span>
       </div>
     </main>
@@ -65,6 +81,7 @@ function Mail() {
   const [selected, setSelected] = useState<Message | null>(null);
   const [labels, setLabels] = useState<LabelInfo[]>([]);
   const [aiEnabled, setAiEnabled] = useState(false);
+  const [demo, setDemo] = useState(false);
   const [priorities, setPriorities] = useState<Record<string, { priority: Priority; reason: string }>>({});
   const [compose, setCompose] = useState<ComposeInit | null>(null);
   const [overlay, setOverlay] = useState<null | 'search' | 'ask' | 'digest' | 'settings'>(null);
@@ -120,7 +137,12 @@ function Mail() {
   useEffect(() => void loadFirst(), [loadFirst]);
   useEffect(() => {
     refreshLabels();
-    api<{ settings: { aiEnabled: boolean } }>('GET', '/settings').then((r) => setAiEnabled(r.settings.aiEnabled)).catch(() => undefined);
+    api<{ settings: { aiEnabled: boolean; demo: boolean } }>('GET', '/settings')
+      .then((r) => {
+        setAiEnabled(r.settings.aiEnabled);
+        setDemo(r.settings.demo);
+      })
+      .catch(() => undefined);
   }, [refreshLabels]);
 
   const replaceMessage = useCallback((m: Message) => {
@@ -260,6 +282,13 @@ function Mail() {
   const title = FOLDERS.find((f) => f.id === folder)?.name ?? userLabels.find((l) => l.id === folder)?.name ?? folder;
 
   return (
+    <div className="shell">
+      {demo && (
+        <div className="demo-bar" role="status">
+          <span>You are in the <strong>demo mailbox</strong>: sample mail, nothing is really sent, it resets after 24 hours.</span>
+          <button className="btn small primary" onClick={() => { clearToken(); window.location.href = signInUrl(); }}>Use my own Gmail</button>
+        </div>
+      )}
     <div className="app" data-reading={selected !== null}>
       <nav className="pane glass sidebar" aria-label="Folders">
         <div className="brand">Mail<span>Mind</span></div>
@@ -334,6 +363,7 @@ function Mail() {
       {compose && (
         <Compose
           init={compose}
+          noAttachments={demo}
           onClose={() => setCompose(null)}
           onSent={() => { setCompose(null); if (folder === 'SENT' || folder === 'INBOX') void loadFirst(); refreshLabels(); }}
           onSavedDraft={() => { if (folder === 'DRAFT') void loadFirst(); refreshLabels(); }}
@@ -350,6 +380,7 @@ function Mail() {
       <div className="toasts" role="status" aria-live="polite">
         {toasts.map((t) => <div key={t.id} className={`toast${t.error ? ' error' : ''}`}>{t.text}</div>)}
       </div>
+    </div>
     </div>
   );
 }

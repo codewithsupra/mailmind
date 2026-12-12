@@ -1,5 +1,6 @@
 import type { App } from '../app';
 import { withMailbox } from '../app';
+import { isDemoUser } from '../demo/mailbox';
 import { ApiError } from '../http/envelope';
 import { queryValue, type Handler } from '../http/types';
 import { withAuth } from '../middleware/auth';
@@ -45,6 +46,7 @@ export function createUploadHandler(getApp: () => App): Handler {
       if (Object.keys(fields).length > 0) throw new ApiError('VALIDATION_FAILED', 'The request failed validation.', { fields });
 
       const user = await requireUser(app, userId);
+      if (isDemoUser(user)) throw new ApiError('DEMO_RESTRICTED', 'File uploads are turned off in the demo mailbox.');
       const ticket = await app.attachments.createUpload(user.id, { filename: safeFilename(body?.filename as string) });
       return { status: 201, body: ticket };
     },

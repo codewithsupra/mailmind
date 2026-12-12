@@ -1,6 +1,7 @@
 import type { App } from '../../src/app';
 import { toMessageRow, type ListFilter, type MessageReader, type MessageRow, type MessagesStore } from '../../src/db/messages';
 import type { UserRecord, UsersStore } from '../../src/db/users';
+import type { DemoSessions } from '../../src/demo/sessions';
 import { ProviderError } from '../../src/providers/errors';
 import type { OpenedMailbox } from '../../src/providers/gmail/session';
 import { FakeEmbedder, FakeLimits, FakeMemory, FakeReasoner } from './ai-fakes';
@@ -301,11 +302,30 @@ export function makeMailbox(state: FakeMailboxState, user?: UserRecord): OpenedM
   };
 }
 
+/** Stands in for the Supabase demo account manager: records what the routes ask of it. */
+export class FakeDemo implements DemoSessions {
+  template: string | null = 'template-user';
+  readonly created: string[] = [];
+  readonly purges: Date[] = [];
+  purgeResult = 0;
+  templateUserId = async (): Promise<string | null> => this.template;
+  async create(): Promise<string> {
+    const id = `demo-user-${this.created.length + 1}`;
+    this.created.push(id);
+    return id;
+  }
+  async purgeExpired(before: Date): Promise<number> {
+    this.purges.push(before);
+    return this.purgeResult;
+  }
+}
+
 export interface Harness {
   app: App;
   memory: FakeMemory;
   embedder: FakeEmbedder;
   limits: FakeLimits;
+  demo: FakeDemo;
   reasoner: FakeReasoner;
   /** Background work the app scheduled, awaited by `flush()`. */
   flush(): Promise<void>;
@@ -324,6 +344,7 @@ export function makeHarness(options: { users?: UserRecord[]; completeCallback?: 
   const memory = new FakeMemory();
   const embedder = new FakeEmbedder();
   const limits = new FakeLimits();
+  const demo = new FakeDemo();
   const reasoner = new FakeReasoner();
   const pending: Array<Promise<unknown>> = [];
   const mailbox: FakeMailboxState = { inbox: [], calls: [], sent: [], modified: [], flushes: 0 };
@@ -344,6 +365,7 @@ export function makeHarness(options: { users?: UserRecord[]; completeCallback?: 
     memory,
     embedder,
     limits,
+    demo,
     reasoner,
     background: (work) => {
       pending.push(work);
@@ -362,5 +384,5 @@ export function makeHarness(options: { users?: UserRecord[]; completeCallback?: 
   const flush = async (): Promise<void> => {
     while (pending.length > 0) await pending.shift();
   };
-  return { app, memory, embedder, limits, reasoner, flush, attachments, users, messages, mailbox, logs, now };
+  return { app, memory, embedder, limits, demo, reasoner, flush, attachments, users, messages, mailbox, logs, now };
 }

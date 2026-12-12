@@ -14,7 +14,8 @@
     "test:unit": "jest --selectProjects unit --runInBand",
     "test:integration": "jest --selectProjects integration --runInBand",
     "stack:up": "tests/integration/local-stack/up.sh",
-    "stack:down": "tests/integration/local-stack/down.sh"
+    "stack:down": "tests/integration/local-stack/down.sh",
+    "seed:demo": "ts-node --transpile-only -O '{\"module\":\"commonjs\",\"moduleResolution\":\"node10\",\"ignoreDeprecations\":\"6.0\"}' scripts/seed-demo.ts"
   },
   "engines": {
     "node": ">=22"

@@ -63,6 +63,8 @@ type ErrorResponse = {
 | `RATE_LIMITED` | 429 | More than the per-minute limit for an AI route; `details.retryAfterSeconds` |
 | `AI_BUDGET_EXCEEDED` | 429 | The user's daily AI token budget (default 100,000, env `AI_DAILY_TOKEN_BUDGET`) is used up; `details.usedTokens`, `details.dailyTokens` |
 | `AI_UPSTREAM_ERROR` | 502 | The model failed, refused, ran out of room, or returned unusable output |
+| `DEMO_RESTRICTED` | 403 | The action is turned off in a demo mailbox (file uploads) |
+| `DEMO_UNAVAILABLE` | 503 | The demo mailbox has not been seeded in this database |
 | `ATTACHMENT_TOO_LARGE` | 413 | An attachment is over the limit: an upload over 25 MB, or a download over 4 MB (the function response limit) |
 | `OAUTH_STATE_MISMATCH` | 400 | `state` missing, expired, or not a valid signed state issued by the start route |
 | `OAUTH_CODE_INVALID` | 400 | Google rejected the authorization `code` |
@@ -338,6 +340,7 @@ type RenewWatchResponse = {
   staleAccounts: number;  // accounts with no sync in the last 24 hours (A7)
   staleSynced: number;    // of those, caught up successfully
   staleFailed: number;    // of those, failed for a reason other than a revoked token
+  demoPurged: number;     // demo accounts older than 24 hours deleted this run (§4.17)
 };
 ```
 
@@ -419,7 +422,7 @@ A draft is a Gmail draft whose message is also stored (label `DRAFT`, `draftId` 
 
 ### 4.15 Settings, semantic search and related mail
 
-**Settings.** `GET /api/v1/settings` → `{ settings: { aiEnabled: boolean } }`. `PATCH /api/v1/settings` with `{ aiEnabled: boolean }` (anything else is `VALIDATION_FAILED`) → the same shape. AI is **off by default**. Switching it on embeds the 200 most recent stored messages in the background and from then on every synced message is embedded after it is written; switching it off deletes every stored embedding (the mail stays). Drafts, spam and trash are never embedded. Message text is embedded inside Supabase by the `embed` Edge Function (gte-small, 384 dimensions); nothing is sent to a third party for search.
+**Settings.** `GET /api/v1/settings` → `{ settings: { aiEnabled: boolean, demo: boolean } }` (`demo` is true for a demo account, §4.17). `PATCH /api/v1/settings` with `{ aiEnabled: boolean }` (anything else is `VALIDATION_FAILED`) → the same shape. AI is **off by default**. Switching it on embeds the 200 most recent stored messages in the background and from then on every synced message is embedded after it is written; switching it off deletes every stored embedding (the mail stays). Drafts, spam and trash are never embedded. Message text is embedded inside Supabase by the `embed` Edge Function (gte-small, 384 dimensions); nothing is sent to a third party for search.
 
 **Search.** `GET /api/v1/search?q=<1–500 chars>&limit=<1–20, default 10>` → `{ results: [{ message: Message, score: number, excerpt: string }] }`, best first. `score` is cosine similarity (0–1) of the best-matching passage and `excerpt` is that passage. Messages are chunked (about 1,200 characters, 150 overlap, at most 6 per message) and the subject and sender are part of the first chunk.
 
@@ -442,6 +445,14 @@ All are `POST`, require a Bearer token and AI turned on (§4.15), and share thre
 | `/api/v1/ai/digest` | none | `{ topics: [{ title, summary, messageIds }] }` (at most 6, from the newest 25 INBOX messages) |
 
 **Errors:** `UNAUTHENTICATED` (401), `VALIDATION_FAILED` (400), `NOT_FOUND` (404: unknown thread or message), `METHOD_NOT_ALLOWED` (405), `AI_DISABLED` (403), `RATE_LIMITED` (429), `AI_BUDGET_EXCEEDED` (429), `AI_UPSTREAM_ERROR` (502), `CONFIG_ERROR` (500: no `ANTHROPIC_API_KEY`), `INTERNAL_ERROR` (500).
+
+### 4.17 Demo mode
+
+**`POST /api/v1/demo/session`** (no authentication, no body) → `201 { token: string, expiresInSeconds: 86400 }`. Creates a throwaway account holding a private copy of the seeded sample mailbox (about 200 messages, with their embeddings and AI switched on) and returns a session token for it that expires after 24 hours. At most 12 sessions may be started per hour across all visitors (`RATE_LIMITED`, with `details.retryAfterSeconds`). **Errors:** `RATE_LIMITED` (429), `DEMO_UNAVAILABLE` (503: the template mailbox was never seeded; run `npm run seed:demo`), `METHOD_NOT_ALLOWED` (405), `INTERNAL_ERROR` (500).
+
+A demo account is an ordinary `users` row whose `google_id` starts with `demo:` and which has no tokens. Everything under `/api/v1` works on it, with these differences: its mailbox is the stored copy only, so reading, starring, archiving, drafting and "sending" change the stored copy and **nothing is sent to anyone** (sent messages come from `alex@demo.invalid`); `POST /api/v1/attachments` is `DEMO_RESTRICTED` (403); its daily AI token budget is `AI_DEMO_TOKEN_BUDGET` (default 15,000) instead of the normal one, and `AI_BUDGET_EXCEEDED` then asks the visitor to sign in. The Gmail watch renewal and the fallback sync (§4.7) skip demo accounts. The daily job deletes demo accounts created more than 24 hours earlier, with their messages, embeddings and limits (`demoPurged`).
+
+The sample mailbox is one template account (`google_id` `demo:template`), built and embedded by `npm run seed:demo` from a fixed corpus (`src/demo/corpus.ts`). Each visitor's copy is made by the database function `clone_demo_mailbox(src, dst)`, which shifts every date so the newest message is ten minutes old; `purge_demo_users(before)` deletes expired demo accounts and never the template.
 
 ## 5. Data model — stored message
 
@@ -479,7 +490,7 @@ The initial sync upserts with conflict target `(user_id, gmail_id)` (Gmail ids a
 
 Required indexes: `UNIQUE (user_id, gmail_id)`; `(user_id, internal_date DESC, gmail_id DESC)` for list paging; partial `(user_id, internal_date DESC) WHERE NOT is_read` for the unread filter; GIN on `label_ids`.
 
-Account state lives on the `users` table (columns defined by the schema session, constrained by this contract): `id uuid` PK, `google_id text` UNIQUE NOT NULL (Google's `sub`; the upsert conflict target), `email text`, `access_token_encrypted text`, `refresh_token_encrypted text` (both `v1:...` ciphertext, never plaintext, and `text` rather than `bytea` to avoid bytea transport quirks through supabase-js), `token_expiry timestamptz`, `history_id text`, `watch_expiry timestamptz`, `reauth_required boolean` NOT NULL default false (set when Gmail reports the refresh token revoked; cleared when the user completes OAuth again), `last_synced_at timestamptz`, `ai_enabled boolean` NOT NULL default false (the AI opt-in, §4.15), `created_at`, `updated_at`. There is no separate accounts table. Migration 0005 also adds `message_chunks (user_id, gmail_id, chunk_index, content, embedding vector(384))` (cascade-deleted with the message, HNSW inner-product index), `rate_limits (user_id, bucket, window_start, hits)` and `ai_usage (user_id, day, tokens)`, with the functions `match_messages`, `related_messages`, `hit_rate_limit` and `add_ai_tokens`; all are reachable only with the service role. `watch_expiry` comes from the `watch` response's `expiration` (epoch milliseconds) and `history_id` from its `historyId`; Gmail returns no watch resource id, so none is stored.
+Account state lives on the `users` table (columns defined by the schema session, constrained by this contract): `id uuid` PK, `google_id text` UNIQUE NOT NULL (Google's `sub`; the upsert conflict target), `email text`, `access_token_encrypted text`, `refresh_token_encrypted text` (both `v1:...` ciphertext, never plaintext, and `text` rather than `bytea` to avoid bytea transport quirks through supabase-js), `token_expiry timestamptz`, `history_id text`, `watch_expiry timestamptz`, `reauth_required boolean` NOT NULL default false (set when Gmail reports the refresh token revoked; cleared when the user completes OAuth again), `last_synced_at timestamptz`, `ai_enabled boolean` NOT NULL default false (the AI opt-in, §4.15), `created_at`, `updated_at`. There is no separate accounts table. Migration 0006 adds the functions `clone_demo_mailbox` and `purge_demo_users` (§4.17). Migration 0005 also adds `message_chunks (user_id, gmail_id, chunk_index, content, embedding vector(384))` (cascade-deleted with the message, HNSW inner-product index), `rate_limits (user_id, bucket, window_start, hits)` and `ai_usage (user_id, day, tokens)`, with the functions `match_messages`, `related_messages`, `hit_rate_limit` and `add_ai_tokens`; all are reachable only with the service role. `watch_expiry` comes from the `watch` response's `expiration` (epoch milliseconds) and `history_id` from its `historyId`; Gmail returns no watch resource id, so none is stored.
 
 API ↔ column mapping: `Message.id` = `gmail_id`; `from` = (`from_name`, `from_address`); `to` = `to_address`; `date` = `date_header`; `messageIdHeader` = `message_id_header`; `text`/`html` = `body_plain`/`body_html`; `isRead` = `is_read`; `isStarred` = `is_starred`; timestamps serialized as ISO 8601 UTC.
 

@@ -85,7 +85,9 @@ textarea.input { height: auto; padding: 10px 12px; resize: vertical; }
 .muted { color: var(--mute); }
 
 /* ---- layout ---- */
-.app { display: grid; grid-template-columns: 220px minmax(320px, 400px) 1fr; gap: 12px; height: 100dvh; padding: 12px; }
+.shell { display: flex; flex-direction: column; height: 100dvh; }
+.demo-bar { display: flex; gap: 12px; align-items: center; justify-content: center; flex-wrap: wrap; padding: 6px 12px; font-size: 12px; background: rgba(10, 132, 255, 0.16); border-bottom: 1px solid var(--border-strong); }
+.app { display: grid; grid-template-columns: 220px minmax(320px, 400px) 1fr; gap: 12px; flex: 1; min-height: 0; padding: 12px; }
 .pane { border-radius: 8px; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
 .pane-head { padding: 12px; display: flex; gap: 8px; align-items: center; border-bottom: 1px solid var(--border); }
 .pane-body { overflow-y: auto; flex: 1; min-height: 0; }

@@ -10,7 +10,7 @@ import { createSupabaseLimits } from '../../../src/limits';
 import { createSupabaseMemoryStore } from '../../../src/memory/store';
 import { FakeEmbedder, FakeReasoner } from '../../helpers/ai-fakes';
 import { FakeOAuthClient, defaultBehavior, type OAuthBehavior } from '../../helpers/fake-oauth';
-import { FakeAttachments, makeMailbox, type FakeMailboxState } from '../../helpers/fakes';
+import { FakeAttachments, FakeDemo, makeMailbox, type FakeMailboxState } from '../../helpers/fakes';
 import { signSessionToken } from '../../../src/middleware/auth';
 import { loadSupabaseEnv } from '../env';
 
@@ -153,6 +153,7 @@ export function makeLiveApp(identity: { googleId: string; email: string } = newI
     memory: createSupabaseMemoryStore(),
     embedder,
     limits: createSupabaseLimits(),
+    demo: new FakeDemo(), // never the real one: the live cron would purge real demo visitors
     reasoner: new FakeReasoner(),
     background: (work) => {
       pending.push(work);

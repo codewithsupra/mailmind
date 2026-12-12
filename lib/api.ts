@@ -35,6 +35,16 @@ export function captureTokenFromUrl(): boolean {
   return getToken() !== null;
 }
 
+/** Starts a demo session (no sign-in): the server makes a throwaway mailbox and returns a token for it. */
+export async function startDemo(): Promise<void> {
+  const res = await fetch('/api/v1/demo/session', { method: 'POST' });
+  if (!res.ok) {
+    const parsed = (await res.json().catch(() => null)) as { error?: { code: string; message: string } } | null;
+    throw new ApiClientError(parsed?.error?.code ?? 'INTERNAL_ERROR', parsed?.error?.message ?? 'The demo could not be started.', res.status);
+  }
+  setToken(((await res.json()) as { token: string }).token);
+}
+
 export function signInUrl(): string {
   return '/api/v1/auth/google/start';
 }

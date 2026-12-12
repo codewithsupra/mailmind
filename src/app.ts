@@ -6,6 +6,8 @@ import { createEdgeEmbedder, type Embedder } from './memory/embedder';
 import { withIndexing } from './memory/indexing-store';
 import { createSupabaseMemoryStore, type MemoryStore } from './memory/store';
 import { createSupabaseLimits, type Limits } from './limits';
+import { createDemoMailbox, isDemoUser } from './demo/mailbox';
+import { createSupabaseDemoSessions, type DemoSessions } from './demo/sessions';
 import { createSupabaseUsersStore, type UserRecord, type UsersStore } from './db/users';
 import { loadConfig, type AppConfig } from './config';
 import { ProviderError } from './providers/errors';
@@ -21,6 +23,7 @@ export interface App {
   memory: MemoryStore;
   embedder: Embedder;
   limits: Limits;
+  demo: DemoSessions;
   reasoner: Reasoner;
   /** Runs work after the response (Vercel waitUntil); it must never reject. */
   background(work: Promise<unknown>): void;
@@ -48,6 +51,7 @@ export function createApp(config: AppConfig = loadConfig()): App {
   const log = (message: string, detail?: unknown): void => console.error(message, detail ?? '');
   const messages = withIndexing(createSupabaseMessagesStore(), { users, memory, embedder, background, log });
   const auth = new GmailAuth(config.google);
+  const gmailMailbox = createMailboxOpener({ config: config.google, users, pubsubTopic: config.pubsubTopic });
   return {
     config,
     users,
@@ -56,6 +60,7 @@ export function createApp(config: AppConfig = loadConfig()): App {
     memory,
     embedder,
     limits: createSupabaseLimits(),
+    demo: createSupabaseDemoSessions(),
     reasoner: createAnthropicReasoner(process.env.ANTHROPIC_API_KEY),
     background,
     oauth: {
@@ -65,7 +70,8 @@ export function createApp(config: AppConfig = loadConfig()): App {
         return { user };
       },
     },
-    openMailbox: createMailboxOpener({ config: config.google, users, pubsubTopic: config.pubsubTopic }),
+    // Demo accounts get a mailbox that never leaves the database; everyone else gets Gmail.
+    openMailbox: (user) => (isDemoUser(user) ? createDemoMailbox(user.id, messages) : gmailMailbox(user)),
     now: () => new Date(),
     log,
   };

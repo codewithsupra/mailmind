@@ -1,5 +1,6 @@
 import type { App } from '../app';
 import { answerQuestion, digest, draftReply, summarizeThread, triage, type Usage } from '../ai/features';
+import { isDemoUser } from '../demo/mailbox';
 import { ApiError } from '../http/envelope';
 import { rowToApi } from '../http/message';
 import { queryValue, type Handler, type HttpRequest } from '../http/types';
@@ -10,14 +11,19 @@ import { requireAi } from './memory';
 const AI_CALLS_PER_MINUTE = 10;
 export const DEFAULT_DAILY_TOKEN_BUDGET = 100_000;
 
-const budget = (): number => Number(process.env.AI_DAILY_TOKEN_BUDGET) || DEFAULT_DAILY_TOKEN_BUDGET;
+export const DEFAULT_DEMO_TOKEN_BUDGET = 15_000;
+
+/** Demo visitors get a small budget of their own, since anyone can start one without signing in. */
+const budget = (demo: boolean): number =>
+  demo ? Number(process.env.AI_DEMO_TOKEN_BUDGET) || DEFAULT_DEMO_TOKEN_BUDGET : Number(process.env.AI_DAILY_TOKEN_BUDGET) || DEFAULT_DAILY_TOKEN_BUDGET;
 
 /** Gate (opt-in, per-minute limit, daily token budget) around a model call; the tokens it used are recorded after. */
 async function runAi<T>(app: App, userId: string, work: (usage: Usage) => Promise<T>): Promise<T> {
-  await requireAi(app, userId, 'ai', AI_CALLS_PER_MINUTE);
+  const user = await requireAi(app, userId, 'ai', AI_CALLS_PER_MINUTE);
+  const demo = isDemoUser(user);
   const used = await app.limits.tokensUsedToday(userId);
-  if (used >= budget()) {
-    throw new ApiError('AI_BUDGET_EXCEEDED', 'The daily AI limit has been reached. It resets tomorrow.', { usedTokens: used, dailyTokens: budget() });
+  if (used >= budget(demo)) {
+    throw new ApiError('AI_BUDGET_EXCEEDED', demo ? 'The demo AI limit has been reached. Sign in with Google to use your own mailbox.' : 'The daily AI limit has been reached. It resets tomorrow.', { usedTokens: used, dailyTokens: budget(demo) });
   }
   const usage: Usage = { tokens: 0 };
   try {

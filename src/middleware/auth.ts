@@ -11,9 +11,9 @@ function secondsSince1970(now: Date): number {
 }
 
 /** The session JWT (A1): HS256, `sub` = users.id, 7 days. */
-export function signSessionToken(userId: string, secret: string, now: Date = new Date()): string {
+export function signSessionToken(userId: string, secret: string, now: Date = new Date(), ttlSeconds: number = SESSION_SECONDS): string {
   const iat = secondsSince1970(now);
-  return jwt.sign({ sub: userId, iat, exp: iat + SESSION_SECONDS }, secret, { algorithm: 'HS256' });
+  return jwt.sign({ sub: userId, iat, exp: iat + ttlSeconds }, secret, { algorithm: 'HS256' });
 }
 
 /** Extracts and verifies the Bearer token; every failure is UNAUTHENTICATED with the same message. */

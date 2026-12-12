@@ -1083,7 +1083,7 @@ describe('4.7 GET /api/cron/renew-watch', () => {
     const res = await request(server).get(CRON_PATH).set('Authorization', CRON);
     expectOk(res, 200);
     const body = res.body as { accounts: number; watchRenewed: number; reauthRequired: number; failed: number };
-    expect(Object.keys(body).sort()).toEqual(['accounts', 'failed', 'reauthRequired', 'staleAccounts', 'staleFailed', 'staleSynced', 'watchRenewed']);
+    expect(Object.keys(body).sort()).toEqual(['accounts', 'demoPurged', 'failed', 'reauthRequired', 'staleAccounts', 'staleFailed', 'staleSynced', 'watchRenewed']);
     expect(body.accounts).toBe(2);
     expect(body.watchRenewed + body.reauthRequired + body.failed).toBe(body.accounts);
 

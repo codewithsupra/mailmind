@@ -1,4 +1,5 @@
 import type { App } from '../app';
+import type { UserRecord } from '../db/users';
 import { ApiError } from '../http/envelope';
 import { rowToApi, type ApiMessage } from '../http/message';
 import { queryValue, type Handler, type HttpRequest } from '../http/types';
@@ -40,11 +41,12 @@ export async function hydrate(app: App, userId: string, hits: MatchHit[]): Promi
 }
 
 /** The AI feature gate every AI route shares: opted in, and inside the per-minute limit. */
-export async function requireAi(app: App, userId: string, bucket: string, limit: number): Promise<void> {
+export async function requireAi(app: App, userId: string, bucket: string, limit: number): Promise<UserRecord> {
   const user = await requireUser(app, userId);
   if (!user.aiEnabled) throw new ApiError('AI_DISABLED', 'AI features are off. Turn them on in settings first.');
   const hit = await app.limits.hit(user.id, bucket, limit, 60);
   if (!hit.allowed) throw new ApiError('RATE_LIMITED', 'Too many requests. Try again shortly.', { retryAfterSeconds: hit.retryAfterSeconds });
+  return user;
 }
 
 /** GET /api/v1/search?q=&limit=: semantic search over the user's indexed mail. */

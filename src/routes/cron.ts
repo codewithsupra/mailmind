@@ -2,6 +2,7 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 import type { App } from '../app';
 import { renewWatches } from '../cron/renewWatch';
 import { syncStaleAccounts } from '../cron/staleSync';
+import { DEMO_TTL_MS, withoutDemoAccounts } from '../demo/sessions';
 import { ApiError } from '../http/envelope';
 import type { Handler } from '../http/types';
 
@@ -30,10 +31,16 @@ export function renewWatchHandler(getApp: () => App): Handler {
     }
     const openMailbox = (user: Parameters<typeof app.openMailbox>[0]) => app.openMailbox(user);
     // Watches first, so an account found revoked there is already excluded from the stale-sync pass.
-    const watches = await renewWatches({ users: app.users, openMailbox, now: app.now, log: app.log });
-    const stale = await syncStaleAccounts({ users: app.users, messages: app.messages, openMailbox, now: app.now, log: app.log });
+    const users = withoutDemoAccounts(app.users);
+    const watches = await renewWatches({ users, openMailbox, now: app.now, log: app.log });
+    const stale = await syncStaleAccounts({ users, messages: app.messages, openMailbox, now: app.now, log: app.log });
+    const demoPurged = await app.demo.purgeExpired(new Date(app.now().getTime() - DEMO_TTL_MS)).catch((err: unknown) => {
+      app.log('demo cleanup failed', err instanceof Error ? err.message : err);
+      return 0;
+    });
     const body = {
       ...watches,
+      demoPurged,
       reauthRequired: watches.reauthRequired + stale.reauthRequired,
       staleAccounts: stale.staleAccounts,
       staleSynced: stale.staleSynced,

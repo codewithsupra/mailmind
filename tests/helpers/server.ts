@@ -26,6 +26,7 @@ import * as ai1 from '../../app/api/v1/ai/triage/route';
 import * as ai2 from '../../app/api/v1/ai/digest/route';
 import * as ai3 from '../../app/api/v1/threads/[threadId]/summary/route';
 import * as ai4 from '../../app/api/v1/messages/[id]/draft-reply/route';
+import * as demoSession from '../../app/api/v1/demo/session/route';
 import * as webhook from '../../app/webhook/gmail/route';
 import * as renewWatch from '../../app/api/cron/renew-watch/route';
 
@@ -66,6 +67,7 @@ const ROUTES: Route[] = [
   { pattern: /^\/api\/v1\/ai\/digest$/, params: [], module: ai2 },
   { pattern: /^\/api\/v1\/threads\/([^/]+)\/summary$/, params: ['threadId'], module: ai3 },
   { pattern: /^\/api\/v1\/messages\/([^/]+)\/draft-reply$/, params: ['id'], module: ai4 },
+  { pattern: /^\/api\/v1\/demo\/session$/, params: [], module: demoSession },
   { pattern: /^\/webhook\/gmail$/, params: [], module: webhook },
   { pattern: /^\/api\/cron\/renew-watch$/, params: [], module: renewWatch },
 ];

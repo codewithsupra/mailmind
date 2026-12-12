@@ -11,6 +11,8 @@ interface Props {
   onSent(m: Message): void;
   onSavedDraft(m: Message): void;
   onToast(text: string, error?: boolean): void;
+  /** The demo mailbox takes no file uploads. */
+  noAttachments?: boolean;
 }
 
 interface Pending {
@@ -21,7 +23,7 @@ interface Pending {
   error?: string;
 }
 
-export function Compose({ init, onClose, onSent, onSavedDraft, onToast }: Props) {
+export function Compose({ init, onClose, onSent, onSavedDraft, onToast, noAttachments }: Props) {
   const [to, setTo] = useState(init.to ?? '');
   const [cc, setCc] = useState(init.cc ?? '');
   const [bcc, setBcc] = useState(init.bcc ?? '');
@@ -212,7 +214,7 @@ export function Compose({ init, onClose, onSent, onSavedDraft, onToast }: Props)
           <button className="btn primary" disabled={!canSend} onClick={() => void send()}>{sending ? 'Sending…' : 'Send'} <kbd>⌘↵</kbd></button>
           <button className="btn" disabled={sending || saving || !hasContent} onClick={() => void saveDraft(false)}>{saving ? 'Saving…' : 'Save draft'}</button>
           <input ref={fileInput} type="file" multiple hidden onChange={(e) => { void attach(e.target.files); e.target.value = ''; }} />
-          <button className="btn" disabled={sending || existing.length > 0} title={existing.length > 0 ? 'Attachments of an existing draft cannot be changed here' : undefined} onClick={() => fileInput.current?.click()}>📎 Attach</button>
+          <button className="btn" disabled={sending || existing.length > 0 || noAttachments} title={noAttachments ? 'File uploads are turned off in the demo' : existing.length > 0 ? 'Attachments of an existing draft cannot be changed here' : undefined} onClick={() => fileInput.current?.click()}>📎 Attach</button>
         </div>
       )}
     </section>
