@@ -1,0 +1,80 @@
+import http from 'node:http';
+import type { RouteContext, RouteFn } from '../../src/http/next';
+import * as callback from '../../app/api/v1/auth/google/callback/route';
+import * as start from '../../app/api/v1/auth/google/start/route';
+import * as googleIndex from '../../app/api/v1/auth/google/route';
+import * as list from '../../app/api/v1/messages/route';
+import * as read from '../../app/api/v1/messages/[id]/read/route';
+import * as send from '../../app/api/v1/messages/send/route';
+import * as batchRead from '../../app/api/v1/messages/read/route';
+import * as unread from '../../app/api/v1/messages/[id]/unread/route';
+import * as batchUnread from '../../app/api/v1/messages/unread/route';
+import * as webhook from '../../app/webhook/gmail/route';
+import * as renewWatch from '../../app/api/cron/renew-watch/route';
+
+type RouteModule = Record<string, unknown>;
+
+interface Route {
+  pattern: RegExp;
+  params: string[];
+  module: RouteModule;
+}
+
+// Mirrors the Next.js file-system routing under app/. Each module is the real route file, so the tests
+// exercise the production adapter (Request in, Response out), not a copy of it.
+const ROUTES: Route[] = [
+  { pattern: /^\/api\/v1\/auth\/google\/start$/, params: [], module: start },
+  { pattern: /^\/api\/v1\/auth\/google$/, params: [], module: googleIndex },
+  { pattern: /^\/api\/v1\/auth\/google\/callback$/, params: [], module: callback },
+  { pattern: /^\/api\/v1\/messages$/, params: [], module: list },
+  { pattern: /^\/api\/v1\/messages\/send$/, params: [], module: send },
+  { pattern: /^\/api\/v1\/messages\/read$/, params: [], module: batchRead },
+  { pattern: /^\/api\/v1\/messages\/unread$/, params: [], module: batchUnread },
+  { pattern: /^\/api\/v1\/messages\/([^/]+)\/unread$/, params: ['id'], module: unread },
+  { pattern: /^\/api\/v1\/messages\/([^/]+)\/read$/, params: ['id'], module: read },
+  { pattern: /^\/webhook\/gmail$/, params: [], module: webhook },
+  { pattern: /^\/api\/cron\/renew-watch$/, params: [], module: renewWatch },
+];
+
+/** An http.Server that serves the real app/ route handlers the way Next.js would (Request in, Response out). */
+export function createTestServer(): http.Server {
+  return http.createServer((incoming, outgoing) => {
+    const url = new URL(incoming.url ?? '/', 'http://localhost');
+    const route = ROUTES.find((r) => r.pattern.test(url.pathname));
+    if (!route) {
+      outgoing.statusCode = 404;
+      outgoing.end();
+      return;
+    }
+    const chunks: Buffer[] = [];
+    incoming.on('data', (c: Buffer) => chunks.push(c));
+    incoming.on('end', () => {
+      void (async () => {
+        const method = (incoming.method ?? 'GET').toUpperCase();
+        const handler = route.module[method] as RouteFn | undefined;
+        if (!handler) {
+          // Next.js answers a method with no export itself, with an empty 405.
+          outgoing.statusCode = 405;
+          outgoing.end();
+          return;
+        }
+        const match = route.pattern.exec(url.pathname);
+        const params: Record<string, string> = {};
+        route.params.forEach((name, i) => {
+          params[name] = decodeURIComponent(match?.[i + 1] ?? '');
+        });
+        const headers = new Headers();
+        for (const [name, value] of Object.entries(incoming.headers)) {
+          if (value !== undefined) headers.set(name, Array.isArray(value) ? value.join(', ') : value);
+        }
+        const body = Buffer.concat(chunks);
+        const request = new Request(url, { method, headers, body: method === 'GET' || method === 'HEAD' || body.length === 0 ? undefined : body });
+        const context: RouteContext = { params: Promise.resolve(params) };
+        const response = await handler(request, context);
+        outgoing.statusCode = response.status;
+        response.headers.forEach((value, name) => outgoing.setHeader(name, value));
+        outgoing.end(Buffer.from(await response.arrayBuffer()));
+      })();
+    });
+  });
+}

@@ -1,0 +1,35 @@
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+*.tsbuildinfo
+
+# Secrets and local env (see CONTRACT.md section 7 for required variables)
+.env
+.env.*
+!.env.example
+
+# Vercel
+.vercel/
+
+# Test output
+coverage/
+
+# Logs
+*.log
+npm-debug.log*
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/
+
+# Claude Code local state (worktrees hold their own copy of .env)
+.claude/settings.local.json
+.claude/worktrees/
+tests/integration/local-stack/.proxy.pid
+.vercel
+.env*
+.next/
+next-env.d.ts

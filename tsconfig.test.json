@@ -1,0 +1,5 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": { "module": "node16", "moduleResolution": "node16", "jsx": "react-jsx", "incremental": false, "plugins": [] },
+  "include": ["src/**/*", "app/**/*", "tests/**/*"]
+}
