@@ -6,19 +6,26 @@ export interface Embedder {
 }
 
 /** Calls the `embed` Supabase Edge Function (gte-small, runs inside Supabase, no external key). */
-export function createEdgeEmbedder(supabaseUrl: string, serviceKey: string, fetchFn: typeof fetch = fetch): Embedder {
+export function createEdgeEmbedder(supabaseUrl: string, serviceKey: string, fetchFn: typeof fetch = fetch, sleep: (ms: number) => Promise<void> = (ms) => new Promise((resolve) => setTimeout(resolve, ms))): Embedder {
   const endpoint = `${supabaseUrl.replace(/\/$/, '')}/functions/v1/embed`;
-  const BATCH = 16;
+  const BATCH = 8;
+  const ATTEMPTS = 4;
   return {
     async embed(texts) {
       const out: number[][] = [];
       for (let i = 0; i < texts.length; i += BATCH) {
-        const res = await fetchFn(endpoint, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${serviceKey}` },
-          body: JSON.stringify({ texts: texts.slice(i, i + BATCH) }),
-        });
-        if (!res.ok) throw new Error(`embed function failed: HTTP ${res.status}`);
+        let res: Response | undefined;
+        for (let attempt = 1; attempt <= ATTEMPTS; attempt++) {
+          res = await fetchFn(endpoint, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${serviceKey}` },
+            body: JSON.stringify({ texts: texts.slice(i, i + BATCH) }),
+          });
+          // 5xx (including Supabase's 546 "worker resource limit") is usually a cold or busy worker: back off and retry.
+          if (res.ok || res.status < 500 || attempt === ATTEMPTS) break;
+          await sleep(500 * attempt);
+        }
+        if (!res || !res.ok) throw new Error(`embed function failed: HTTP ${res?.status}`);
         const body = (await res.json()) as { embeddings?: unknown };
         const rows = body.embeddings;
         if (!Array.isArray(rows) || rows.length !== Math.min(BATCH, texts.length - i) || rows.some((r) => !Array.isArray(r) || r.length !== EMBEDDING_DIMENSIONS)) {

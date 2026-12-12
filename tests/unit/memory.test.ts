@@ -110,11 +110,26 @@ describe('edge embedder', () => {
     }) as unknown as typeof fetch;
     const out = await createEdgeEmbedder('https://x.supabase.co/', 'key', fetchFn).embed(Array.from({ length: 20 }, (_, i) => `t${i}`));
     expect(out).toHaveLength(20);
-    expect(calls).toEqual(['https://x.supabase.co/functions/v1/embed 16', 'https://x.supabase.co/functions/v1/embed 4']);
+    expect(calls).toEqual(['https://x.supabase.co/functions/v1/embed 8', 'https://x.supabase.co/functions/v1/embed 8', 'https://x.supabase.co/functions/v1/embed 4']);
+  });
+  it('retries a busy worker (5xx) and gives up after four attempts', async () => {
+    let n = 0;
+    const flaky = (async () => (++n < 3 ? new Response('busy', { status: 546 }) : Response.json({ embeddings: [Array(384).fill(0)] }))) as unknown as typeof fetch;
+    const noWait = async (): Promise<void> => undefined;
+    expect(await createEdgeEmbedder('https://x.supabase.co', 'key', flaky, noWait).embed(['a'])).toHaveLength(1);
+    expect(n).toBe(3);
+    let m = 0;
+    const down = (async () => (++m, new Response('busy', { status: 546 }))) as unknown as typeof fetch;
+    await expect(createEdgeEmbedder('https://x.supabase.co', 'key', down, noWait).embed(['a'])).rejects.toThrow('HTTP 546');
+    expect(m).toBe(4);
+    let k = 0;
+    const bad = (async () => (++k, new Response('no', { status: 400 }))) as unknown as typeof fetch;
+    await expect(createEdgeEmbedder('https://x.supabase.co', 'key', bad, noWait).embed(['a'])).rejects.toThrow('HTTP 400');
+    expect(k).toBe(1);
   });
   it('rejects HTTP errors and malformed bodies', async () => {
-    const bad = (async () => new Response('no', { status: 500 })) as unknown as typeof fetch;
-    await expect(createEdgeEmbedder('https://x', 'k', bad).embed(['a'])).rejects.toThrow('HTTP 500');
+    const bad = (async () => new Response('no', { status: 400 })) as unknown as typeof fetch;
+    await expect(createEdgeEmbedder('https://x', 'k', bad).embed(['a'])).rejects.toThrow('HTTP 400');
     const short = (async () => new Response(JSON.stringify({ embeddings: [[1, 2]] }))) as unknown as typeof fetch;
     await expect(createEdgeEmbedder('https://x', 'k', short).embed(['a'])).rejects.toThrow('unexpected data');
   });
