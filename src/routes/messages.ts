@@ -17,7 +17,7 @@ const MAX_LIMIT = 100;
 /** A1/A2: the list endpoint re-syncs on demand when the stored copy is older than this. */
 const STALE_AFTER_MS = 60_000;
 
-async function requireUser(app: App, userId: string): Promise<UserRecord> {
+export async function requireUser(app: App, userId: string): Promise<UserRecord> {
   const user = await app.users.findUserById(userId);
   if (!user) throw new ApiError('UNAUTHENTICATED', 'A valid Bearer token is required.');
   return user;

@@ -341,6 +341,54 @@ type RenewWatchResponse = {
 | `METHOD_NOT_ALLOWED` | 405 | Method other than `GET` or `POST` |
 | `INTERNAL_ERROR` | 500 | Unhandled failure outside per-account processing |
 
+### 4.8 Get message
+`GET /api/v1/messages/:id` — the stored copy of one message. No Gmail call.
+
+**Response `200`:** `{ message: Message }`
+
+**Errors:** `UNAUTHENTICATED` (401), `NOT_FOUND` (404: no stored message with this id for this user), `INTERNAL_ERROR` (500).
+
+### 4.9 Update message (read, star, archive, trash)
+`PATCH /api/v1/messages/:id`
+
+**Request:** a JSON object with at least one boolean among `read`, `starred`, `archived`, `trashed`.
+
+**Behavior:** the flags become one `users.messages.modify` label change: `read` toggles `UNREAD` (inverted), `starred` toggles `STARRED`, `archived` toggles `INBOX` (inverted), `trashed` toggles `TRASH` (trashing also removes `INBOX`; untrashing adds `INBOX` unless `archived: true`). Flags apply in the order read, starred, archived, trashed; a later flag wins when two touch the same label. The stored `label_ids`, `is_read` and `is_starred` follow Gmail's answer. Idempotent. Permanent deletion is not offered: the `gmail.modify` scope cannot delete, so `trashed: true` is the delete.
+
+**Response `200`:** `{ message: Message }`
+
+**Errors:** `UNAUTHENTICATED` (401), `VALIDATION_FAILED` (400: empty body, or a flag that is not a boolean; `details.fields` names it), `NOT_FOUND` (404), `GMAIL_TOKEN_REVOKED` (401), `GMAIL_RATE_LIMITED` (429), `GMAIL_UPSTREAM_ERROR` (502), `INTERNAL_ERROR` (500).
+
+### 4.10 Message labels
+`POST /api/v1/messages/:id/labels` adds a label and `DELETE /api/v1/messages/:id/labels` removes one. Body `{ labelId: string }` (1 to 100 characters of letters, digits and `_-. /`). Both are idempotent.
+
+**Response `200`:** `{ message: Message }`
+
+**Errors:** as 4.9, where `VALIDATION_FAILED` also covers a `labelId` Gmail does not recognise (`details.fields.labelId`).
+
+### 4.11 Thread
+`GET /api/v1/threads/:threadId` — every stored message of the thread (at most 200), oldest first.
+
+**Response `200`:** `{ threadId: string, messages: Message[] }`
+
+**Errors:** `UNAUTHENTICATED` (401), `NOT_FOUND` (404: no stored message in this thread for this user), `INTERNAL_ERROR` (500).
+
+### 4.12 Labels
+`GET /api/v1/labels` — the label catalogue with live counts from Gmail (`labels.list`, then `labels.get` per label). System labels shown: INBOX, STARRED, IMPORTANT, SENT, DRAFT, SPAM, TRASH, UNREAD, in that order, then the user's labels alphabetically; Gmail's CATEGORY_* labels are omitted.
+
+**Response `200`:**
+
+```ts
+type LabelsResponse = {
+  labels: Array<{
+    id: string; name: string; kind: "system" | "user";
+    messagesTotal: number; messagesUnread: number; threadsTotal: number; threadsUnread: number;
+  }>;
+};
+```
+
+**Errors:** `UNAUTHENTICATED` (401), `GMAIL_TOKEN_REVOKED` (401), `GMAIL_RATE_LIMITED` (429), `GMAIL_UPSTREAM_ERROR` (502), `INTERNAL_ERROR` (500).
+
 ## 5. Data model — stored message
 
 Table `messages`. One row per Gmail message per user. Source paths refer to the Gmail API `users.messages.get` response with `format=full`.

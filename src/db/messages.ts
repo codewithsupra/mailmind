@@ -28,6 +28,8 @@ export interface ListFilter {
 export interface MessageReader {
   listMessages(userId: string, filter: ListFilter): Promise<MessageRow[]>;
   getMessageRow(userId: string, id: string): Promise<MessageRow | null>;
+  /** Every stored message of one thread, oldest first; empty when the thread is unknown for this user. */
+  listThread(userId: string, threadId: string): Promise<MessageRow[]>;
   /** Writes the labels plus the read and starred flags derived from them; null when the row does not exist. */
   updateLabels(userId: string, id: string, labels: string[]): Promise<MessageRow | null>;
 }
@@ -121,6 +123,19 @@ export function createSupabaseMessagesStore(client: SupabaseClient = getSupabase
       const { data, error } = await client.from('messages').select(ROW_COLUMNS).eq('user_id', userId).eq('gmail_id', id).maybeSingle();
       if (error) throw new Error(`messages.getMessageRow failed: ${error.message}`);
       return (data as unknown as MessageRow | null) ?? null;
+    },
+
+    async listThread(userId, threadId) {
+      const { data, error } = await client
+        .from('messages')
+        .select(ROW_COLUMNS)
+        .eq('user_id', userId)
+        .eq('thread_id', threadId)
+        .order('internal_date', { ascending: true })
+        .order('gmail_id', { ascending: true })
+        .limit(200);
+      if (error) throw new Error(`messages.listThread failed: ${error.message}`);
+      return (data ?? []) as unknown as MessageRow[];
     },
 
     async updateLabels(userId, id, labels) {

@@ -12,12 +12,13 @@ import {
 import { decryptToken, tokenAad } from './crypto';
 import { listGmailChanges } from './history';
 import { GmailReader } from './reader';
-import { setGmailReadState } from './read-state';
+import { listGmailLabels } from './labels';
+import { modifyGmailLabels, setGmailReadState } from './read-state';
 import { sendGmailMessage } from './send';
 import { registerWatch } from './watch';
 
 /** The read side of a Gmail account session: list, get, sync cursor and the change feed. */
-export type GmailMailbox = Pick<AccountSession, 'listMessages' | 'getMessage' | 'getSyncCursor' | 'listChanges' | 'sendMessage' | 'setReadState' | 'watchChanges'>;
+export type GmailMailbox = Pick<AccountSession, 'listMessages' | 'getMessage' | 'getSyncCursor' | 'listChanges' | 'sendMessage' | 'setReadState' | 'modifyLabels' | 'listLabels' | 'watchChanges'>;
 
 export function createGmailMailbox(api: GmailApi, pubsubTopic = ''): GmailMailbox {
   const reader = new GmailReader(api);
@@ -28,6 +29,8 @@ export function createGmailMailbox(api: GmailApi, pubsubTopic = ''): GmailMailbo
     listChanges: (sinceCursor) => listGmailChanges(api, sinceCursor),
     sendMessage: (input) => sendGmailMessage(api, input),
     setReadState: (ids, read) => setGmailReadState(api, ids, read),
+    modifyLabels: (ids, change) => modifyGmailLabels(api, ids, change),
+    listLabels: () => listGmailLabels(api),
     watchChanges: () => registerWatch(api, pubsubTopic),
   };
 }

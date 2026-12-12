@@ -3,7 +3,7 @@ import { toMessageRow, type ListFilter, type MessageReader, type MessageRow, typ
 import type { UserRecord, UsersStore } from '../../src/db/users';
 import { ProviderError } from '../../src/providers/errors';
 import type { OpenedMailbox } from '../../src/providers/gmail/session';
-import type { ChangeSet, ProviderMessage, ReadStateResult, SendInput } from '../../src/types/provider';
+import type { ChangeSet, LabelInfo, ProviderMessage, ReadStateResult, SendInput } from '../../src/types/provider';
 
 export const SECRET = 'test-jwt-secret';
 export const FRONTEND = 'https://app.example.com';
@@ -111,6 +111,11 @@ export class FakeMessages implements MessagesStore, MessageReader {
   async getMessageRow(userId: string, id: string): Promise<MessageRow | null> {
     return this.rows.get(this.key(userId, id)) ?? null;
   }
+  async listThread(userId: string, threadId: string): Promise<MessageRow[]> {
+    return [...this.rows.values()]
+      .filter((r) => r.user_id === userId && r.thread_id === threadId)
+      .sort((a, b) => (a.internal_date === b.internal_date ? (a.gmail_id < b.gmail_id ? -1 : 1) : a.internal_date < b.internal_date ? -1 : 1));
+  }
   async updateLabels(userId: string, id: string, labels: string[]): Promise<MessageRow | null> {
     const row = this.rows.get(this.key(userId, id));
     if (!row) return null;
@@ -125,6 +130,10 @@ export interface FakeMailboxState {
   failWith?: ProviderError;
   calls: string[];
   sent: SendInput[];
+  /** Every modifyLabels call, in order. */
+  modified: Array<{ ids: string[]; add: string[]; remove: string[] }>;
+  /** What listLabels returns. */
+  labels?: LabelInfo[];
   flushes: number;
   /** Per-account failures for watchChanges, keyed by googleId. */
   watchFailures?: Record<string, ProviderError>;
@@ -169,6 +178,21 @@ export function makeMailbox(state: FakeMailboxState, user?: UserRecord): OpenedM
       guard('setReadState');
       return ids.map((id) => ({ id, labels: read ? ['INBOX'] : ['INBOX', 'UNREAD'], isRead: read }));
     },
+    async modifyLabels(ids, change) {
+      guard('modifyLabels');
+      const add = change.add ?? [];
+      const remove = change.remove ?? [];
+      state.modified.push({ ids, add, remove });
+      return ids.map((id) => {
+        const current = state.inbox.find((m) => m.id === id)?.labels ?? ['INBOX'];
+        const labels = [...new Set([...current.filter((l) => !remove.includes(l)), ...add])];
+        return { id, labels, isRead: !labels.includes('UNREAD') };
+      });
+    },
+    async listLabels() {
+      guard('listLabels');
+      return state.labels ?? [];
+    },
     async watchChanges() {
       state.calls.push('watchChanges');
       const failure = user ? state.watchFailures?.[user.googleId] : undefined;
@@ -193,7 +217,7 @@ export interface Harness {
 export function makeHarness(options: { users?: UserRecord[]; completeCallback?: App['oauth']['completeCallback'] } = {}): Harness {
   const users = new FakeUsers(options.users ?? [makeUser({ lastSyncedAt: '2024-05-05T00:00:00.000Z' })]);
   const messages = new FakeMessages();
-  const mailbox: FakeMailboxState = { inbox: [], calls: [], sent: [], flushes: 0 };
+  const mailbox: FakeMailboxState = { inbox: [], calls: [], sent: [], modified: [], flushes: 0 };
   const now = { value: new Date('2024-05-05T00:00:30.000Z') }; // 30 s after the default lastSyncedAt: fresh
   const logs: string[] = [];
   const app: App = {

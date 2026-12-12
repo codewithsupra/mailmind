@@ -82,6 +82,7 @@ function harness(options: { user?: UserRecord | null; pages?: Array<{ history: G
           return Promise.resolve({ data: gmailMessage(id) });
         },
       },
+      labels: { list: () => Promise.reject(new Error('unused')), get: () => Promise.reject(new Error('unused')) },
       getProfile: () => Promise.resolve({ data: { historyId: '900' } }),
       watch: () => Promise.reject(new Error('unused')),
     },

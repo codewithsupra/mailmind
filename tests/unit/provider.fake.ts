@@ -10,6 +10,8 @@ import type {
   Page,
   ProviderFactory,
   ProviderMessage,
+  LabelChange,
+  LabelInfo,
   ReadStateResult,
   SendInput,
   SessionHooks,
@@ -36,6 +38,12 @@ export class FakeSession implements AccountSession {
   }
   setReadState(ids: string[], read: boolean): Promise<ReadStateResult[]> {
     return Promise.resolve(ids.map((id) => ({ id, labels: [], isRead: read })));
+  }
+  modifyLabels(ids: string[], _change: LabelChange): Promise<ReadStateResult[]> {
+    return Promise.resolve(ids.map((id) => ({ id, labels: [], isRead: true })));
+  }
+  listLabels(): Promise<LabelInfo[]> {
+    return Promise.resolve([]);
   }
   listChanges(_sinceCursor: string): Promise<ChangeSet> {
     return Promise.reject(new ProviderError('cursor_expired', 'cursor too old'));

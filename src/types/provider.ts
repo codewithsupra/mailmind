@@ -107,6 +107,23 @@ export interface ReadStateResult {
   isRead: boolean;
 }
 
+/** Labels to add to and remove from messages; ids the provider does not know are an 'invalid_request'. */
+export interface LabelChange {
+  add?: string[];
+  remove?: string[];
+}
+
+/** A mailbox label or folder, with live counts. */
+export interface LabelInfo {
+  id: string;
+  name: string;
+  kind: 'system' | 'user';
+  messagesTotal: number;
+  messagesUnread: number;
+  threadsTotal: number;
+  threadsUnread: number;
+}
+
 /** Message identifiers that changed since a sync cursor. */
 export interface ChangeSet {
   added: string[];
@@ -163,6 +180,10 @@ export interface AccountSession {
   sendMessage(input: SendInput): Promise<ProviderMessage>;
   /** Marks every id read or unread; idempotent. */
   setReadState(ids: string[], read: boolean): Promise<ReadStateResult[]>;
+  /** Adds and removes labels on every id; idempotent. Returns each message's labels afterwards. */
+  modifyLabels(ids: string[], change: LabelChange): Promise<ReadStateResult[]>;
+  /** The label catalogue with live counts. */
+  listLabels(): Promise<LabelInfo[]>;
   /** Throws kind 'cursor_expired' when the cursor is too old to resume from. */
   listChanges(sinceCursor: string): Promise<ChangeSet>;
   /** Subscribes to change notifications; calling it again renews the subscription. */

@@ -9,6 +9,10 @@ import * as send from '../../app/api/v1/messages/send/route';
 import * as batchRead from '../../app/api/v1/messages/read/route';
 import * as unread from '../../app/api/v1/messages/[id]/unread/route';
 import * as batchUnread from '../../app/api/v1/messages/unread/route';
+import * as getMessage from '../../app/api/v1/messages/[id]/route';
+import * as messageLabels from '../../app/api/v1/messages/[id]/labels/route';
+import * as thread from '../../app/api/v1/threads/[threadId]/route';
+import * as labels from '../../app/api/v1/labels/route';
 import * as webhook from '../../app/webhook/gmail/route';
 import * as renewWatch from '../../app/api/cron/renew-watch/route';
 
@@ -32,6 +36,10 @@ const ROUTES: Route[] = [
   { pattern: /^\/api\/v1\/messages\/unread$/, params: [], module: batchUnread },
   { pattern: /^\/api\/v1\/messages\/([^/]+)\/unread$/, params: ['id'], module: unread },
   { pattern: /^\/api\/v1\/messages\/([^/]+)\/read$/, params: ['id'], module: read },
+  { pattern: /^\/api\/v1\/messages\/([^/]+)\/labels$/, params: ['id'], module: messageLabels },
+  { pattern: /^\/api\/v1\/messages\/([^/]+)$/, params: ['id'], module: getMessage },
+  { pattern: /^\/api\/v1\/threads\/([^/]+)$/, params: ['threadId'], module: thread },
+  { pattern: /^\/api\/v1\/labels$/, params: [], module: labels },
   { pattern: /^\/webhook\/gmail$/, params: [], module: webhook },
   { pattern: /^\/api\/cron\/renew-watch$/, params: [], module: renewWatch },
 ];
