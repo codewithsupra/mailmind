@@ -1,6 +1,7 @@
 import { createSupabaseMessagesStore, type MessageReader, type MessagesStore } from './db/messages';
 import { createSupabaseAttachmentStore, type AttachmentStore } from './storage/attachments';
 import { waitUntil } from '@vercel/functions';
+import { createAnthropicReasoner, type Reasoner } from './ai/reasoner';
 import { createEdgeEmbedder, type Embedder } from './memory/embedder';
 import { withIndexing } from './memory/indexing-store';
 import { createSupabaseMemoryStore, type MemoryStore } from './memory/store';
@@ -20,6 +21,7 @@ export interface App {
   memory: MemoryStore;
   embedder: Embedder;
   limits: Limits;
+  reasoner: Reasoner;
   /** Runs work after the response (Vercel waitUntil); it must never reject. */
   background(work: Promise<unknown>): void;
   oauth: {
@@ -54,6 +56,7 @@ export function createApp(config: AppConfig = loadConfig()): App {
     memory,
     embedder,
     limits: createSupabaseLimits(),
+    reasoner: createAnthropicReasoner(process.env.ANTHROPIC_API_KEY),
     background,
     oauth: {
       authorizationUrl: (state) => auth.getAuthorizationUrl({ state }),

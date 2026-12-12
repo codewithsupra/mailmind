@@ -3,7 +3,7 @@ import { toMessageRow, type ListFilter, type MessageReader, type MessageRow, typ
 import type { UserRecord, UsersStore } from '../../src/db/users';
 import { ProviderError } from '../../src/providers/errors';
 import type { OpenedMailbox } from '../../src/providers/gmail/session';
-import { FakeEmbedder, FakeLimits, FakeMemory } from './ai-fakes';
+import { FakeEmbedder, FakeLimits, FakeMemory, FakeReasoner } from './ai-fakes';
 import { AttachmentMissingError, type AttachmentStore, type UploadTicket } from '../../src/storage/attachments';
 import type { ChangeSet, DraftInput, LabelInfo, OutgoingAttachment, ProviderMessage, ReadStateResult, SendInput } from '../../src/types/provider';
 
@@ -306,6 +306,7 @@ export interface Harness {
   memory: FakeMemory;
   embedder: FakeEmbedder;
   limits: FakeLimits;
+  reasoner: FakeReasoner;
   /** Background work the app scheduled, awaited by `flush()`. */
   flush(): Promise<void>;
   attachments: FakeAttachments;
@@ -323,6 +324,7 @@ export function makeHarness(options: { users?: UserRecord[]; completeCallback?: 
   const memory = new FakeMemory();
   const embedder = new FakeEmbedder();
   const limits = new FakeLimits();
+  const reasoner = new FakeReasoner();
   const pending: Array<Promise<unknown>> = [];
   const mailbox: FakeMailboxState = { inbox: [], calls: [], sent: [], modified: [], flushes: 0 };
   const now = { value: new Date('2024-05-05T00:00:30.000Z') }; // 30 s after the default lastSyncedAt: fresh
@@ -342,6 +344,7 @@ export function makeHarness(options: { users?: UserRecord[]; completeCallback?: 
     memory,
     embedder,
     limits,
+    reasoner,
     background: (work) => {
       pending.push(work);
     },
@@ -359,5 +362,5 @@ export function makeHarness(options: { users?: UserRecord[]; completeCallback?: 
   const flush = async (): Promise<void> => {
     while (pending.length > 0) await pending.shift();
   };
-  return { app, memory, embedder, limits, flush, attachments, users, messages, mailbox, logs, now };
+  return { app, memory, embedder, limits, reasoner, flush, attachments, users, messages, mailbox, logs, now };
 }

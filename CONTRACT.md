@@ -61,6 +61,8 @@ type ErrorResponse = {
 | `METHOD_NOT_ALLOWED` | 405 | The route does not accept this HTTP method; the `Allow` header lists the accepted ones |
 | `AI_DISABLED` | 403 | The user has not turned AI features on (`PATCH /api/v1/settings`) |
 | `RATE_LIMITED` | 429 | More than the per-minute limit for an AI route; `details.retryAfterSeconds` |
+| `AI_BUDGET_EXCEEDED` | 429 | The user's daily AI token budget (default 100,000, env `AI_DAILY_TOKEN_BUDGET`) is used up; `details.usedTokens`, `details.dailyTokens` |
+| `AI_UPSTREAM_ERROR` | 502 | The model failed, refused, ran out of room, or returned unusable output |
 | `ATTACHMENT_TOO_LARGE` | 413 | An attachment is over the limit: an upload over 25 MB, or a download over 4 MB (the function response limit) |
 | `OAUTH_STATE_MISMATCH` | 400 | `state` missing, expired, or not a valid signed state issued by the start route |
 | `OAUTH_CODE_INVALID` | 400 | Google rejected the authorization `code` |
@@ -426,6 +428,20 @@ A draft is a Gmail draft whose message is also stored (label `DRAFT`, `draftId` 
 Both read routes require the user to have AI on and allow 30 requests per minute per user (fixed window, stored in Postgres).
 
 **Errors:** `UNAUTHENTICATED` (401), `VALIDATION_FAILED` (400: `q`, `limit` or `aiEnabled`), `AI_DISABLED` (403), `RATE_LIMITED` (429), `NOT_FOUND` (404: related for an unknown message), `METHOD_NOT_ALLOWED` (405), `INTERNAL_ERROR` (500).
+
+### 4.16 AI features (Claude)
+
+All are `POST`, require a Bearer token and AI turned on (§4.15), and share three limits: 10 model calls per minute per user (`RATE_LIMITED`), the daily token budget (`AI_BUDGET_EXCEEDED`), and a 60-second function limit. Tokens (input plus output) are added to the day's total even when the reply turns out unusable. The model is Claude Haiku (`ANTHROPIC_MODEL` overrides). Emails are passed to the model fenced as untrusted data; the system prompt forbids following instructions inside them, nothing is ever sent or changed on the user's behalf, and citations or ids in a reply are accepted only if they refer to mail that was provided.
+
+| Route | Body | Response `200` |
+|---|---|---|
+| `/api/v1/ai/ask` | `{ question: string (1–500) }` | `{ answer, citations: [{ number, message: Message }] }` — the 6 best-matching stored messages are the sources; with none stored, a fixed "nothing found" answer and no model call |
+| `/api/v1/threads/:threadId/summary` | none | `{ threadId, summary, actionItems: [{ task, owner \| null, due \| null }] }` (latest 10 messages) |
+| `/api/v1/messages/:id/draft-reply` | `{ instruction?: string (≤500) }` | `{ draft: { text } }` — plain text only; save it with §4.13 and send it yourself |
+| `/api/v1/ai/triage` | `{ limit?: 1–15, default 10 }` | `{ items: [{ id, priority: "high" \| "normal" \| "low", reason }] }` for the newest unread INBOX mail |
+| `/api/v1/ai/digest` | none | `{ topics: [{ title, summary, messageIds }] }` (at most 6, from the newest 25 INBOX messages) |
+
+**Errors:** `UNAUTHENTICATED` (401), `VALIDATION_FAILED` (400), `NOT_FOUND` (404: unknown thread or message), `METHOD_NOT_ALLOWED` (405), `AI_DISABLED` (403), `RATE_LIMITED` (429), `AI_BUDGET_EXCEEDED` (429), `AI_UPSTREAM_ERROR` (502), `CONFIG_ERROR` (500: no `ANTHROPIC_API_KEY`), `INTERNAL_ERROR` (500).
 
 ## 5. Data model — stored message
 

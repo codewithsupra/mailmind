@@ -8,7 +8,7 @@ import { GmailAuth, handleOAuthCallback, type OAuthClientFactory } from '../../.
 import { encryptToken, tokenAad } from '../../../src/providers/gmail/crypto';
 import { createSupabaseLimits } from '../../../src/limits';
 import { createSupabaseMemoryStore } from '../../../src/memory/store';
-import { FakeEmbedder } from '../../helpers/ai-fakes';
+import { FakeEmbedder, FakeReasoner } from '../../helpers/ai-fakes';
 import { FakeOAuthClient, defaultBehavior, type OAuthBehavior } from '../../helpers/fake-oauth';
 import { FakeAttachments, makeMailbox, type FakeMailboxState } from '../../helpers/fakes';
 import { signSessionToken } from '../../../src/middleware/auth';
@@ -153,6 +153,7 @@ export function makeLiveApp(identity: { googleId: string; email: string } = newI
     memory: createSupabaseMemoryStore(),
     embedder,
     limits: createSupabaseLimits(),
+    reasoner: new FakeReasoner(),
     background: (work) => {
       pending.push(work);
     },

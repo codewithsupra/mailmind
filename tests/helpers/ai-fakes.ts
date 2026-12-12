@@ -1,3 +1,4 @@
+import type { CompleteRequest, Completion, Reasoner } from '../../src/ai/reasoner';
 import { EMBEDDING_DIMENSIONS, type Embedder } from '../../src/memory/embedder';
 import type { Limits, LimitResult } from '../../src/limits';
 import type { ChunkInput, MatchHit, MemoryStore } from '../../src/memory/store';
@@ -77,5 +78,25 @@ export class FakeLimits implements Limits {
     const total = (this.tokens.get(userId) ?? 0) + tokens;
     this.tokens.set(userId, total);
     return total;
+  }
+}
+
+
+
+/** Replies with queued texts in order; records every request so tests can check prompts. */
+export class FakeReasoner implements Reasoner {
+  readonly requests: CompleteRequest[] = [];
+  readonly replies: Array<string | Error> = [];
+  tokensPerCall = 100;
+  reply(value: unknown): this {
+    this.replies.push(typeof value === 'string' ? value : JSON.stringify(value));
+    return this;
+  }
+  async complete(request: CompleteRequest): Promise<Completion> {
+    this.requests.push(request);
+    const next = this.replies.shift();
+    if (next === undefined) throw new Error('FakeReasoner has no reply queued');
+    if (next instanceof Error) throw next;
+    return { text: next, tokens: this.tokensPerCall };
   }
 }

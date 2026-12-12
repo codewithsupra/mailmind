@@ -2,6 +2,7 @@ import { ConfigError } from '../config';
 import { ProviderError, SENT_BUT_UNREADABLE } from '../providers/errors';
 import { NoRefreshTokenError } from '../providers/gmail/auth';
 import { SendValidationError } from '../send';
+import { ReasonerError } from '../ai/reasoner';
 
 /** Stable error codes (CONTRACT.md §3.3). */
 export const ERROR_STATUS = {
@@ -13,6 +14,8 @@ export const ERROR_STATUS = {
   ATTACHMENT_TOO_LARGE: 413,
   AI_DISABLED: 403,
   RATE_LIMITED: 429,
+  AI_BUDGET_EXCEEDED: 429,
+  AI_UPSTREAM_ERROR: 502,
   OAUTH_STATE_MISMATCH: 400,
   OAUTH_CODE_INVALID: 400,
   OAUTH_SCOPE_DENIED: 403,
@@ -55,6 +58,10 @@ export function toApiError(err: unknown, log: (message: string, detail?: unknown
   if (err instanceof ConfigError) {
     log('server configuration error', err.message);
     return new ApiError('CONFIG_ERROR', 'The server is misconfigured. Contact the administrator.');
+  }
+  if (err instanceof ReasonerError) {
+    log('ai upstream error', err.message);
+    return new ApiError('AI_UPSTREAM_ERROR', 'The AI service could not complete this request. Try again.');
   }
   if (err instanceof SendValidationError) {
     return new ApiError('VALIDATION_FAILED', 'The request failed validation.', { fields: err.details });

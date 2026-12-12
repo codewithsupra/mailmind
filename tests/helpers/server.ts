@@ -21,6 +21,11 @@ import * as attachmentDownload from '../../app/api/v1/messages/[id]/attachments/
 import * as settingsRoute from '../../app/api/v1/settings/route';
 import * as searchRoute from '../../app/api/v1/search/route';
 import * as relatedRoute from '../../app/api/v1/messages/[id]/related/route';
+import * as ai0 from '../../app/api/v1/ai/ask/route';
+import * as ai1 from '../../app/api/v1/ai/triage/route';
+import * as ai2 from '../../app/api/v1/ai/digest/route';
+import * as ai3 from '../../app/api/v1/threads/[threadId]/summary/route';
+import * as ai4 from '../../app/api/v1/messages/[id]/draft-reply/route';
 import * as webhook from '../../app/webhook/gmail/route';
 import * as renewWatch from '../../app/api/cron/renew-watch/route';
 
@@ -56,6 +61,11 @@ const ROUTES: Route[] = [
   { pattern: /^\/api\/v1\/settings$/, params: [], module: settingsRoute },
   { pattern: /^\/api\/v1\/search$/, params: [], module: searchRoute },
   { pattern: /^\/api\/v1\/messages\/([^/]+)\/related$/, params: ['id'], module: relatedRoute },
+  { pattern: /^\/api\/v1\/ai\/ask$/, params: [], module: ai0 },
+  { pattern: /^\/api\/v1\/ai\/triage$/, params: [], module: ai1 },
+  { pattern: /^\/api\/v1\/ai\/digest$/, params: [], module: ai2 },
+  { pattern: /^\/api\/v1\/threads\/([^/]+)\/summary$/, params: ['threadId'], module: ai3 },
+  { pattern: /^\/api\/v1\/messages\/([^/]+)\/draft-reply$/, params: ['id'], module: ai4 },
   { pattern: /^\/webhook\/gmail$/, params: [], module: webhook },
   { pattern: /^\/api\/cron\/renew-watch$/, params: [], module: renewWatch },
 ];
