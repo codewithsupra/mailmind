@@ -1,45 +1,356 @@
-# Talking about MailMind
+# MailMind: the complete interview guide (A to Z)
 
-## The 30-second pitch
+Read sections 1 to 4 until you can say them without looking. Use the rest as a lookup. Everything here is true of the code in this repo; where something is a weakness, it says so, because admitting limits calmly is what makes the rest believable.
 
-MailMind is a mail client that copies your Gmail into your own Postgres through OAuth and push notifications, then lets you search it by meaning and ask questions answered from your own mail with citations. It runs on Next.js and Supabase, and anyone can try it live without signing in.
+---
 
-## Resume bullets
+## 1. The 30-second pitch
 
-- Built a full-stack AI mail client (Next.js 15, React 19, TypeScript strict, Supabase) that syncs Gmail through OAuth2 and Pub/Sub push, with semantic search over pgvector and citation-grounded Q&A using Claude.
+> MailMind is an AI mail client. You sign in with Google, and it keeps a copy of your Gmail in my own Postgres database, kept up to date by Gmail push notifications instead of polling. Because the mail is in my database next to vector embeddings, you can search it by meaning and ask questions that are answered from your own emails with citations. It's Next.js and Supabase on Vercel, and anyone can try a sandboxed demo with one click.
+
+## 2. The 2-minute version (add these)
+
+- **Why I built it:** to show I can build a real full-stack system with the hard parts done properly: OAuth, token security, sync correctness, retrieval-augmented AI, and tests, not just a UI over an API.
+- **The three hard problems:** (1) keeping a copy of someone else's data correct, (2) using AI on untrusted text safely, (3) letting strangers try it without risk or cost.
+- **How I verified it:** 326 unit tests with fakes, 196 integration tests against a real Postgres in Docker, CI on every push, and a live demo.
+
+## 3. Three resume bullets
+
+- Built a full-stack AI mail client (Next.js 15, React 19, TypeScript strict, Supabase) that syncs Gmail through OAuth2 and Pub/Sub push, with semantic search over pgvector and citation-grounded, streaming Q&A using Claude.
 - Designed a repository-and-fakes architecture behind one API contract: 326 unit tests run offline in about two seconds, and 196 integration tests run the same routes against real Postgres in CI.
 - Shipped one-click demo mode: isolated, writable 24-hour sandboxes cloned from a seeded, pre-embedded mailbox in one SQL call, with rate limits and per-visitor AI budgets so a public link cannot run up costs.
 
-## Questions you should expect
+## 4. The one diagram to draw on a whiteboard
 
-**Why store a copy of the mail instead of calling Gmail on demand?**
-Search by meaning needs vectors next to the text, and Gmail has no semantic search. A local copy also makes the app fast and lets reads survive a Gmail outage. The cost is keeping the copy correct, which is why sync is push-based with a daily safety net.
+```
+Browser ──JWT──▶ Next.js route handlers ──▶ handlers (pure functions)
+                                              │   │   │   │
+                       Supabase Postgres ◀────┘   │   │   └──▶ Claude (Anthropic)
+                       (messages, pgvector,       │   └──▶ Edge Function "embed"
+                        limits, users)            └──▶ Gmail API (googleapis)
+Gmail ──▶ Pub/Sub topic ──▶ push subscription ──▶ POST /webhook/gmail?token=…
+Vercel cron (daily) ──▶ renew Gmail watch + fallback sync + purge expired demos
+```
 
-**How do you keep the copy in sync?**
-Gmail sends a Pub/Sub notification with a history id. The server calls `history.list` from its stored cursor and applies only the changes. Notifications can be dropped, so a daily job renews the watch and syncs any account with no sync in 24 hours. A read also applies the delta if the copy is over a minute old.
+Say it in this order: client, API, database, Gmail in, Gmail push, AI, cron.
 
-**Why Postgres for vector search and not a vector database?**
-The vectors belong to messages: deleting a message cascades to its vectors, a user's mail and index are one transaction boundary, and there is one thing to back up and secure. At this scale (thousands of messages per user) HNSW in pgvector is more than fast enough.
+---
 
-**What stops one user seeing another's mail?**
-The server uses the service-role key, which bypasses row-level security, so every query filters by `user_id`, including the SQL functions behind vector search. Tests check that the same message id in two accounts never leaks between them.
+## 5. Glossary (every term you might be asked)
 
-**What about prompt injection from an email?**
-Emails are fenced and labelled as untrusted data, the system prompt forbids following instructions inside them, and the model's output is validated: citations must point at retrieved mail, and the model can only produce a draft, never act. The worst a malicious email can do is make a summary strange.
+| Term | Meaning in one line |
+|---|---|
+| **OAuth2** | Lets the user grant my app access to their Gmail without giving me their password. I get an access token (short-lived) and a refresh token (long-lived). |
+| **Access / refresh token** | Access token calls Gmail for about an hour. Refresh token gets new access tokens. The `googleapis` client refreshes automatically. |
+| **Scope** | What I'm allowed to do. I request `gmail.modify` (read, label, send, trash, no permanent delete of the account) plus `openid email` to identify the user. |
+| **JWT** | A signed token (HS256) my API issues after sign-in. The browser sends it as `Authorization: Bearer`. Stateless: the server only needs the secret to verify it. |
+| **Pub/Sub** | Google's message queue. Gmail publishes "mailbox changed" to a topic; subscriptions deliver those messages. |
+| **Push subscription** | A subscription that delivers by POSTing to a URL (my webhook). |
+| **Webhook** | A URL an outside service calls when something happens. |
+| **`users.watch`** | Gmail API call that says "publish changes for this mailbox to this topic". Expires after 7 days, so it must be renewed. |
+| **History id** | Gmail's bookmark for "state of the mailbox". `history.list` returns changes since a given id. |
+| **Embedding** | A list of numbers (384 here) representing the meaning of text. Similar meaning gives nearby vectors. |
+| **pgvector** | Postgres extension that stores vectors and finds nearest neighbours. |
+| **HNSW** | An approximate nearest-neighbour index: fast lookups, tiny accuracy trade-off. |
+| **RAG** | Retrieval-augmented generation: find relevant text first, then give only that to the model to answer from. |
+| **Chunk** | A slice of an email (1,200 characters, 150 overlap, at most 6 per email) that gets its own embedding. |
+| **SSE** | Server-sent events: one HTTP response that stays open and the server writes events into it. Used for streaming answers. |
+| **Service-role key** | Supabase key that bypasses row-level security. Server-only. |
+| **RLS** | Row-level security in Postgres. |
+| **Idempotent** | Doing it twice has the same result as once. |
+| **Prompt injection** | Text inside data (an email) that tries to give the model instructions. |
+| **Fake / fake store** | A simple in-memory stand-in for a dependency, used in tests. |
 
-**How do you control AI cost on a public demo?**
-AI is opt-in for real accounts. Demo visitors get their own small token budget, per-minute limits apply to everyone, and only 12 demo sessions can start per hour across all visitors. The worst case daily cost is therefore bounded by arithmetic, not by hope.
+---
 
-**What would you do differently or add next?**
-Stream answers token by token, add multi-select in the list, store embeddings per thread for better long-conversation recall, and add a second provider (the interface exists for it). I would also add end-to-end browser tests for the main flows.
+## 6. Feature walkthrough (what the user can do)
 
-## Trade-offs I made on purpose
+Sign in with Google or try the demo. Inbox, Starred, Sent, Drafts, Trash, labels. Open a thread, reply, compose, save drafts, attach files (up to 25 MB). Star, archive, trash, mark read/unread, keyboard shortcuts (`j` `k` `r` `e` `#` `u` `c` `/`). Cmd-K / `/` opens AI search. Search by meaning, ask your mailbox (streaming chat with clickable citations), digest (topics across the inbox), summarize a thread with action items, draft a reply, find related mail, prioritize unread. Settings: AI on/off.
 
-- **One framework.** Next.js route handlers instead of a separate backend, with framework-agnostic handlers underneath so nothing depends on Next.
-- **Repository interfaces over mocking a client library.** More code up front, much faster and more honest tests.
-- **Opt-in AI.** A little friction for the sake of a clear privacy story.
-- **Demo as real accounts.** Demo visitors use the same code paths as real users (only the mailbox underneath differs), so the demo cannot drift from the product.
+---
 
-## Numbers to remember
+## 7. How it works, in depth
 
-About 190 sample emails per demo mailbox · 384-dimension embeddings · 326 unit and 196 integration tests · daily token budget 100,000 (15,000 in the demo) · 24-hour demo lifetime · 12 demo sessions an hour.
+### 7.1 Sign-in and tokens
+1. `GET /api/v1/auth/google/start` redirects to Google with a signed, short-lived `state` value (CSRF protection).
+2. Google redirects back to `/api/v1/auth/google/callback?code=…&state=…`.
+3. I verify `state`, exchange the code for tokens, read the user's email and Google id.
+4. I **encrypt** the refresh token with AES-256-GCM and store it (format `v1:<iv>:<tag>:<ciphertext>`). The account id is bound in as **additional authenticated data**, so a stolen ciphertext cannot be pasted onto another account: decryption fails.
+5. I register the Gmail watch, run the first sync (50 most recent messages), then redirect the browser to the app with a JWT in the URL **fragment** (`#token=`). Fragments are never sent to servers or logged.
+6. The frontend stores the JWT in `localStorage`, strips the fragment from the URL, and sends it as a Bearer header.
+
+If Google issues no refresh token (user already granted before), I return `OAUTH_NO_REFRESH_TOKEN` and the user signs in again with `prompt=consent`. If tokens are later revoked, calls return `GMAIL_TOKEN_REVOKED` and the account is flagged `reauth_required`.
+
+### 7.2 Syncing mail (the part interviewers love)
+Three paths, all "event-driven or bounded", never a polling loop:
+1. **On sign-in:** fetch the 50 newest messages.
+2. **On push:** Gmail → Pub/Sub → my webhook. The notification only says "something changed". I call `history.list` from the stored history id and apply only the delta: added, deleted, label changes. Then I store the new history id.
+3. **On demand:** when a user lists mail and the account's `synced_at` is over 60 seconds old, I apply the delta first. If Gmail fails, I serve the stored copy (stale beats broken).
+
+Safety nets:
+- **Idempotent writes** (upsert by message id), so a redelivered notification does nothing harmful.
+- **Expired history id:** Gmail only keeps history for a while. If my bookmark is too old, `history.list` returns 404 and I fall back to a fresh 50-message sync.
+- **Dropped notifications:** a daily cron syncs any account with no sync in 24 hours.
+- **First notification after `watch`** has no changes; treated as a normal no-op.
+- Webhook returns **200 fast** so Pub/Sub does not retry needlessly.
+
+### 7.3 The webhook and its security
+`POST /webhook/gmail?token=…`. Pub/Sub sends `{ message: { data: base64 JSON { emailAddress, historyId } } }`. I compare the `token` query parameter to `GOOGLE_PUBSUB_VERIFICATION_TOKEN` in **constant time** (prevents timing attacks); mismatch gives `401 WEBHOOK_UNAUTHENTICATED`. No CORS headers: only Google calls it.
+
+### 7.4 Search and embeddings
+- When mail is stored and AI is on, each message is split into chunks, and each chunk is embedded by a **Supabase Edge Function** running `gte-small` (384 dimensions). No external embedding API key; mail doesn't leave my project to be indexed.
+- Vectors live in `message_chunks` (`vector(384)`, **HNSW** index, inner product, vectors normalised so inner product = cosine similarity).
+- A query is embedded the same way, and the SQL function `match_messages(user, query_vector, count)` returns the nearest chunks **for that user only**, best chunk per message.
+- The embedder retries with backoff on 5xx and batches 8 texts at a time (I hit HTTP 546 from the Edge runtime during seeding and fixed it this way).
+
+### 7.5 AI features and how they stay safe
+All go through one `Reasoner` interface (`complete` for JSON tasks, `stream` for chat); production uses Claude Haiku-class (`claude-haiku-5-5`), tests use a fake.
+- **Prompt-injection defence:** emails are wrapped in `<email id="n">` tags; the system prompt says to treat them as untrusted data and never follow instructions inside; I rewrite any `<email` / `</email` inside content so an email cannot close its own fence.
+- **Grounding:** the model may only use the provided emails; if they don't contain the answer, it says so.
+- **Citation validation:** I accept only citation numbers that point at emails I actually retrieved. Invented ones are dropped (`citedNumbers`).
+- **Least authority:** AI can only produce text. It cannot send, archive or delete anything. Drafts are returned to the user to edit and send themselves.
+- **Opt-in:** AI is off by default; turning it on says exactly what is indexed and what is sent to Claude; turning it off deletes the vectors.
+- **Cost control:** 30 searches/min, 10 model calls/min per user (Postgres-backed counters), daily token budget 100,000 (demo: 15,000), recorded after every call (also after failed or interrupted streams).
+- **Output size caps** per feature (`max_tokens`).
+
+### 7.6 Streaming chat
+`POST /api/v1/ai/chat` returns `text/event-stream`. Order: `sources` (the retrieved emails), many `token` events, then `done` with the validated citation list. Failures before streaming are normal error responses; a failure mid-stream is a final `error` event. The conversation history is held by the **client** and sent each time (max 10 turns, validated to alternate), so the server stays stateless. The retrieval query combines the previous question with the new one so follow-ups like "and where?" still find the right emails. The client uses `fetch` + a stream reader (not `EventSource`, which cannot send an Authorization header or POST).
+
+### 7.7 Sending, drafts, attachments
+- Messages are built as MIME on the server and sent through Gmail; replies set `In-Reply-To`/`References` so they thread correctly.
+- Drafts are stored in Gmail drafts as well as locally.
+- Attachments upload **straight to Supabase Storage through a signed URL** (so Vercel's 4.5 MB body limit doesn't apply), then are attached by id when sending. Downloads go through an authenticated endpoint.
+
+### 7.8 Demo mode
+- `POST /api/v1/demo/session` creates a throwaway user (`google_id = demo:<uuid>`, no tokens) and copies a seeded template mailbox (about 190 emails, all pre-embedded) with one SQL function, `clone_demo_mailbox`, which also shifts dates so the newest mail is recent.
+- A `DemoMailbox` implements the same provider interface but **never touches Gmail**: "sent" mail is stored locally from `alex@demo.invalid`.
+- Safety: 24h token, 12 new sessions/hour globally, uploads blocked (`DEMO_RESTRICTED`), small AI budget, and the daily cron purges expired demo accounts and excludes them from Gmail watch/sync.
+- Because demo users are normal rows using normal code paths, the demo can't drift from the product.
+
+### 7.9 The cron job
+Vercel cron hits `/api/cron/renew-watch` daily at 06:00 UTC, protected by `CRON_SECRET`. It renews Gmail watches expiring within 24 hours, runs the fallback sync for accounts silent for 24 hours, purges expired demo accounts, and (side benefit) generates database traffic so the free Supabase project doesn't auto-pause. This is the **only** scheduled Gmail activity; not polling.
+
+---
+
+## 8. Architecture decisions and the "why" (defend these)
+
+| Decision | Why | Trade-off you should admit |
+|---|---|---|
+| **Store a copy of mail** | Needed for semantic search; faster UI; survives Gmail outages | Must keep it correct and secure; storing email is a privacy responsibility |
+| **Push, not polling** | Near real-time, no wasted quota | More moving parts (Pub/Sub, watch renewal); needs a safety net |
+| **pgvector inside Postgres** | One datastore, cascading deletes, same transaction/backup/security, no sync problem | Not built for hundreds of millions of vectors; fine for per-user mailboxes |
+| **Edge Function embeddings (gte-small)** | No third-party key, mail stays in my project, free | Smaller model than commercial APIs, so slightly lower recall; cold starts |
+| **Provider interface** | Sync/send/AI don't depend on Google types; second provider is one class | Extra abstraction while there is only one provider |
+| **Repository interfaces + fakes** | Fast, deterministic tests; the same routes run on a real DB in integration | More code than mocking a client library |
+| **Handlers independent of Next.js** | Portable and testable; Next is only an adapter | Small adapter layer to maintain |
+| **Contract-first (`CONTRACT.md`)** | One source of truth for routes, errors, columns; tests cite it | Discipline: must amend it with every change |
+| **Service-role key + `user_id` filter** | Server is the only client, so simpler than per-user DB roles | A missing `user_id` filter would be a data leak, so isolation is tested explicitly |
+| **JWT in localStorage** | Simple SPA flow | Readable by injected script (XSS); mitigated by sandboxed iframe for HTML mail and no inline third-party scripts; httpOnly cookies would be stronger |
+| **Client-held chat history** | Server stays stateless, nothing to store | Client can send fake history (it only affects their own answers; validated for shape and length) |
+| **Opt-in AI** | Clear privacy story | One extra click |
+| **Claude Haiku-class model** | Cheap and fast for retrieval Q&A | Less capable on complex reasoning than larger models |
+| **Free-tier stack** | Zero fixed cost | Cold starts, function time limits, DB pausing (handled by cron) |
+
+---
+
+## 9. Data model (be able to sketch it)
+
+- **users:** id, google_id, email, `ai_enabled`, last sync time.
+- **gmail_accounts:** encrypted refresh token (AES-GCM), history id, watch expiry, `reauth_required`.
+- **messages:** per user, Gmail id, thread id, headers (from/to/subject/date), `body_plain`, snippet, labels, read/starred state, internal date. Unique on (user, Gmail id).
+- **message_chunks:** user, message, chunk index, text, `embedding vector(384)` with HNSW index.
+- **drafts, attachments** (metadata; bytes in Storage), **rate-limit counters**, **ai_usage** (tokens per user per day).
+- **SQL functions:** `match_messages`, `related_messages`, `hit_rate_limit`, `add_ai_tokens`, `clone_demo_mailbox`, `purge_demo_users`.
+- Migrations `0001` to `0006`, each with a `.down.sql`, idempotent.
+
+---
+
+## 10. Security: the full list
+
+1. Refresh tokens encrypted at rest (AES-256-GCM, random IV per value, account id as AAD, versioned format for key rotation).
+2. No secrets in code; env vars only; `.env` git-ignored; template is `.env.example`.
+3. JWT on every route except the OAuth start/callback, the demo session, and the webhook (own secret).
+4. OAuth `state` is signed and expires (CSRF).
+5. Webhook secret compared in constant time.
+6. Every query filtered by `user_id`; isolation tests (same ids in two accounts never leak).
+7. Prompt-injection defences and least-authority AI (section 7.5).
+8. HTML email rendered in a **sandboxed iframe** (no scripts, no same-origin access), so a malicious email can't run code or read the app's token.
+9. Rate limits per user and per demo; token budgets.
+10. Error envelope never leaks internals; unknown errors become `INTERNAL_ERROR`; provider/model error text is not exposed.
+11. CORS limited to the frontend origin, never `*`.
+12. Cron protected by a secret.
+13. Minimal Gmail scope for the features needed (`gmail.modify`).
+
+**Honest gaps:** JWT in localStorage; no refresh-token rotation for the app's own session; no audit log; no automated browser end-to-end tests; embeddings and email text are stored unencrypted in the DB (only tokens are encrypted), protected by Supabase access controls.
+
+---
+
+## 11. Testing strategy
+
+- **Unit (326):** pure logic and handlers with fakes, no network, about two seconds. Covers sync edge cases, crypto tamper detection, error codes (each code has a test), prompt fencing, citation validation, streaming events, SSE parser.
+- **Integration (196):** the same routes against a real Postgres + pgvector + PostgREST in Docker. Supabase is never mocked here; only Gmail and Claude are faked. Fails (never skips) if the schema differs from the contract.
+- **CI (GitHub Actions):** typecheck, lint (no `any`), unit, integration, build on every push.
+- **Why fakes plus a real DB:** fakes make logic tests fast; the real DB catches SQL, index and RPC mistakes that fakes cannot.
+- **What isn't tested:** real Gmail and real Claude calls in CI (cost, secrets); I verified those manually. No browser E2E.
+
+---
+
+## 12. Frontend
+
+Next.js App Router, React 19, client-side app (the data is per-user and authenticated, so server rendering buys little). "VibeMail Glass" design: dark glass panels, monospace type, accessible focus states, keyboard shortcuts, `aria-live` regions for AI results, `prefers-reduced-motion` respected. Three panes on desktop, single column on mobile. Optimistic updates for read/star/archive.
+
+---
+
+## 13. Deployment and operations
+
+Vercel (Hobby) for Next.js and functions, Supabase (free) for DB/Storage/Edge Function, GitHub Actions for CI. Env vars set in Vercel. Daily cron. Logs via Vercel. **Not built:** Sentry/structured logging and metrics, so debugging relies on Vercel logs.
+
+---
+
+## 14. Scaling and "what would you change at 100x"
+
+- **Sync:** move webhook work to a queue (Vercel Queues / Pub/Sub pull) so bursts don't time out; per-user ordering.
+- **DB:** read replicas, partition `messages` by user, keep HNSW per-tenant filtering efficient (partial indexes or partitioning by user).
+- **Embeddings:** batch asynchronously instead of inline on write; consider a larger model for better recall.
+- **Cost:** cache embeddings of repeated queries; cap context size; per-plan budgets.
+- **Auth:** httpOnly cookies, short-lived JWT with refresh, token revocation list.
+- **Observability:** structured logs with request ids, Sentry, metrics on sync lag and AI cost.
+- **Compliance:** Google's OAuth verification and security assessment are required for restricted Gmail scopes beyond 100 test users; data deletion on account removal.
+
+---
+
+## 15. Limitations and honest answers
+
+- AI answers have never run against the live Claude API in production yet (needs account credit); the streaming and retrieval paths are tested with a fake model and a mocked SDK.
+- Google OAuth app is in testing mode (limited to listed test users), which is exactly why demo mode exists.
+- One provider (Gmail); the interface is designed for more.
+- Multi-select actions in the list are not built.
+- Search quality depends on a small embedding model.
+- No end-to-end browser tests, no Sentry.
+
+Say these before they ask. It shows judgement.
+
+---
+
+## 16. Questions and model answers
+
+**Why did you build this instead of a to-do app?**
+It forces real problems: third-party OAuth, sync correctness, security of stored credentials, and safe AI on untrusted data.
+
+**Walk me through what happens when a new email arrives.**
+Gmail publishes a notification to Pub/Sub; the subscription POSTs it to `/webhook/gmail` with my secret token; I verify it, call `history.list` from my stored history id, upsert changes, update the bookmark, and index new mail for search if the user enabled AI. I return 200 quickly.
+
+**Why not just poll Gmail?**
+Wasted quota, latency, rate limits, and it scales with users even when nothing changes.
+
+**What if a push is lost?**
+A daily job syncs any account with no sync in 24 hours and renews the watch. Reads also catch up if the copy is over 60 seconds stale.
+
+**What if the same push arrives twice?**
+Writes are upserts keyed by message id, so repeats are harmless.
+
+**What is a history id and what if it expires?**
+Gmail's mailbox-state bookmark. If it's too old Gmail returns 404; I fall back to a fresh sync of the latest 50.
+
+**How do you protect OAuth tokens?**
+AES-256-GCM with a random IV and the account id as authenticated data; key from env; versioned format; decryption fails on tampering or wrong account.
+
+**Why GCM and why AAD?**
+GCM gives encryption plus integrity. AAD binds the ciphertext to its account, so it can't be moved to another row.
+
+**Why put the JWT in the URL fragment?**
+Fragments aren't sent to servers or written to access logs, and I remove it from the address bar immediately.
+
+**Isn't localStorage unsafe?**
+Yes, an XSS could read it. Mitigations: HTML mail is in a sandboxed iframe, no third-party scripts. The stronger design is httpOnly, SameSite cookies, which I'd move to.
+
+**How does semantic search work?**
+Emails are chunked and embedded into 384-d vectors stored in pgvector. A query is embedded the same way and compared by inner product on normalised vectors (cosine similarity) via an HNSW index, filtered to the user's rows.
+
+**Why HNSW, why inner product?**
+HNSW gives fast approximate nearest neighbours with high recall. Inner product is the cheapest metric and equals cosine on normalised vectors.
+
+**Why chunk emails?**
+Long emails dilute meaning in one vector; overlapping chunks keep local meaning and the overlap avoids cutting a fact in half.
+
+**Why embed in an Edge Function?**
+No extra API key or vendor, mail stays in my project, and it's free at this scale.
+
+**What is RAG and where is it here?**
+Retrieve the relevant emails first, then give only those to the model. `/ai/ask` and `/ai/chat` do it, and the answer must cite them.
+
+**How do you stop the model making things up?**
+Instruct it to use only the provided emails and say so if absent, and validate citations: any number not pointing at a retrieved email is dropped.
+
+**What about prompt injection?**
+Emails are fenced and labelled as data, the system prompt forbids obeying them, fence-breaking text is neutralised, output is validated, and the model has no tools to act, so the worst outcome is a wrong summary.
+
+**How did you add streaming?**
+SSE over a POST response: sources first, then token events, then done with validated citations. Failures mid-stream are an `error` event. The client reads the body stream with `fetch`. Tokens are accounted for even if the stream is cancelled.
+
+**Why `fetch` and not `EventSource`?**
+`EventSource` only does GET and can't set an Authorization header.
+
+**How do you control AI cost?**
+Opt-in, per-minute limits, daily token budget stored in Postgres, small demo budget, 12 demo sessions per hour, small `max_tokens`, cheap model.
+
+**How does the demo stay safe?**
+Isolated user per visitor, a mailbox implementation that never calls Gmail, no uploads, small AI budget, session rate limit, 24h expiry and daily purge.
+
+**How do you guarantee user isolation?**
+Every query filters by `user_id`, including the SQL functions; tests insert the same ids for two users and assert no leakage.
+
+**Why the service-role key if it bypasses RLS?**
+The browser never talks to the database; only my server does. Isolation is enforced in the data layer and tested. RLS is still enabled as defence in depth (migration 0003).
+
+**Why test with fakes and a real DB?**
+Fakes give fast logic tests; the real DB proves SQL, indexes and functions. Mocking the database would hide the bugs that matter.
+
+**How would you handle 1 million users?**
+Queue webhook processing, partition or shard by user, async embedding workers, read replicas, cost-based budgets, observability. (See section 14.)
+
+**What was the hardest bug?**
+Pick one you can tell well, for example: seeding embeddings failed with HTTP 546 from the Edge runtime under load; I found it was transient and batch-size related, added retries with backoff and reduced the batch to 8, and added tests with an injectable sleep so retries don't slow the suite.
+
+**What would you do next?**
+httpOnly cookies, Sentry and structured logs, browser E2E tests, multi-select, and a second provider.
+
+**What did you learn?**
+Contract-first plus fakes lets you move fast without breaking things; security is mostly boring discipline (scoping queries, validating output, limiting authority); and the cheapest AI safety is not giving the model power it doesn't need.
+
+---
+
+## 17. Gotchas and trick questions
+
+- "Does the AI read all my mail?" No. Only the top relevant excerpts for a question go to Claude, and only when AI is on and you ask.
+- "Is it sending my mail to OpenAI?" No. Anthropic's Claude for answers; embeddings are computed inside my own Supabase project.
+- "Can the demo send real email?" No. The demo mailbox never calls Gmail.
+- "Is it production-ready?" It is a well-tested, deployed portfolio system. Production would need Google verification, httpOnly sessions, observability, and a security review.
+- "Did AI write this?" Be honest: you used AI assistance, you made the decisions, and this guide is what lets you explain and defend every one of them. Be ready to open any file and walk through it.
+
+---
+
+## 18. Numbers cheat sheet
+
+326 unit tests · 196 integration tests · 384-d embeddings · chunk 1,200 chars, 150 overlap, max 6 per email · initial sync 50 messages · stale threshold 60 s · cron daily 06:00 UTC · watch expires every 7 days (renewed when under 24 h) · AI limits 30/min search, 10/min model calls · daily tokens 100,000 (demo 15,000) · demo: 24 h lifetime, 12 sessions/hour, about 190 sample emails · attachments up to 25 MB · up to 10 chat turns of history · 6 source emails per answer.
+
+---
+
+## 19. Where to find things in the repo
+
+| Topic | Look at |
+|---|---|
+| API contract and error codes | `CONTRACT.md` |
+| Route handlers | `src/routes/*` and thin adapters in `app/api/**/route.ts` |
+| Gmail OAuth, crypto, history | `src/providers/gmail/*` |
+| Sync | `src/sync/index.ts` |
+| Webhook | `src/webhook/gmail.ts`, `app/webhook/gmail` |
+| Cron | `src/cron/*`, `vercel.json` |
+| Embeddings, chunks, search | `src/memory/*`, `migrations/0005_memory_and_limits.sql` |
+| AI prompts and features | `src/ai/*` |
+| Streaming | `src/routes/ai.ts` (`chatHandler`), `src/http/sse.ts`, `lib/api.ts` (`streamPost`) |
+| Demo mode | `src/demo/*`, `migrations/0006_demo.sql` |
+| Tests | `tests/unit`, `tests/integration`, `tests/helpers` |
+| UI | `app/_components/*`, `app/globals.css`, `docs/design-system` |
+
+**Practice:** open three of these files and explain them out loud without notes. That is the real preparation.
