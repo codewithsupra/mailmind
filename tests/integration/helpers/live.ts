@@ -7,7 +7,7 @@ import { createSupabaseUsersStore, type UserRecord } from '../../../src/db/users
 import { GmailAuth, handleOAuthCallback, type OAuthClientFactory } from '../../../src/providers/gmail/auth';
 import { encryptToken, tokenAad } from '../../../src/providers/gmail/crypto';
 import { FakeOAuthClient, defaultBehavior, type OAuthBehavior } from '../../helpers/fake-oauth';
-import { makeMailbox, type FakeMailboxState } from '../../helpers/fakes';
+import { FakeAttachments, makeMailbox, type FakeMailboxState } from '../../helpers/fakes';
 import { signSessionToken } from '../../../src/middleware/auth';
 import { loadSupabaseEnv } from '../env';
 
@@ -141,6 +141,7 @@ export function makeLiveApp(identity: { googleId: string; email: string } = newI
     config,
     users: scopedUsers,
     messages,
+    attachments: new FakeAttachments(),
     oauth: {
       authorizationUrl: (state) => new GmailAuth(config.google, newClient).getAuthorizationUrl({ state }),
       completeCallback: async (code) => {

@@ -10,6 +10,8 @@ import type {
   Page,
   ProviderFactory,
   ProviderMessage,
+  DraftInput,
+  DraftResult,
   LabelChange,
   LabelInfo,
   ReadStateResult,
@@ -30,6 +32,9 @@ export class FakeSession implements AccountSession {
   getMessage(_id: string): Promise<ProviderMessage> {
     return Promise.reject(new ProviderError('not_found', 'no such message'));
   }
+  getAttachment(_messageId: string, _attachmentId: string): Promise<Buffer> {
+    return Promise.reject(new ProviderError('not_found', 'no such attachment'));
+  }
   getSyncCursor(): Promise<string> {
     return Promise.resolve('0');
   }
@@ -41,6 +46,18 @@ export class FakeSession implements AccountSession {
   }
   modifyLabels(ids: string[], _change: LabelChange): Promise<ReadStateResult[]> {
     return Promise.resolve(ids.map((id) => ({ id, labels: [], isRead: true })));
+  }
+  createDraft(_input: DraftInput): Promise<DraftResult> {
+    return Promise.resolve(notImplemented());
+  }
+  updateDraft(_draftId: string, _input: DraftInput): Promise<DraftResult> {
+    return Promise.resolve(notImplemented());
+  }
+  deleteDraft(_draftId: string): Promise<void> {
+    return Promise.resolve();
+  }
+  sendDraft(_draftId: string): Promise<ProviderMessage> {
+    return Promise.resolve(notImplemented());
   }
   listLabels(): Promise<LabelInfo[]> {
     return Promise.resolve([]);

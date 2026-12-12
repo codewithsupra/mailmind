@@ -186,7 +186,7 @@ describe('GET /api/v1/messages', () => {
     expect(res.body.messages.map((m: { id: string }) => m.id)).toEqual(['m002', 'm001', 'm000']);
     expect(res.body.nextCursor).toBeNull();
     expect(Object.keys(res.body.messages[0]).sort()).toEqual(
-      ['bcc', 'cc', 'date', 'from', 'historyId', 'html', 'id', 'inReplyTo', 'internalDate', 'isRead', 'labelIds', 'messageIdHeader', 'sizeEstimate', 'snippet', 'subject', 'text', 'threadId', 'to'].sort(),
+      ['attachments', 'bcc', 'cc', 'date', 'draftId', 'from', 'historyId', 'html', 'id', 'inReplyTo', 'internalDate', 'isRead', 'labelIds', 'messageIdHeader', 'sizeEstimate', 'snippet', 'subject', 'text', 'threadId', 'to'].sort(),
     );
     expect(res.body.messages[0]).toMatchObject({ from: { name: 'Ada', email: 'ada@example.com' }, text: 'body m002', isRead: false, labelIds: ['INBOX', 'UNREAD'] });
   });

@@ -51,6 +51,8 @@ create table if not exists messages (
   is_starred         boolean     not null default false,
   internal_date      timestamptz not null,
   size_estimate      integer     not null,
+  draft_id           text,
+  attachments        jsonb       not null default '[]'::jsonb,
   synced_at          timestamptz not null default now(),
   constraint messages_user_gmail_id_key unique (user_id, gmail_id),
   constraint messages_is_read_matches_labels check (is_read = not ('UNREAD' = any (label_ids))),
@@ -65,3 +67,5 @@ create index if not exists messages_label_ids_idx on messages using gin (label_i
 grant usage on schema public to anon, service_role;
 grant all on all tables in schema public to service_role;
 grant all on all sequences in schema public to service_role;
+
+create unique index if not exists messages_user_draft_id_key on messages (user_id, draft_id) where draft_id is not null;

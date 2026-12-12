@@ -1,4 +1,5 @@
 import { createSupabaseMessagesStore, type MessageReader, type MessagesStore } from './db/messages';
+import { createSupabaseAttachmentStore, type AttachmentStore } from './storage/attachments';
 import { createSupabaseUsersStore, type UserRecord, type UsersStore } from './db/users';
 import { loadConfig, type AppConfig } from './config';
 import { ProviderError } from './providers/errors';
@@ -10,6 +11,7 @@ export interface App {
   config: AppConfig;
   users: UsersStore;
   messages: MessagesStore & MessageReader;
+  attachments: AttachmentStore;
   oauth: {
     authorizationUrl(state: string): string;
     /** Exchanges the code, stores the encrypted tokens, registers the watch. Throws NoRefreshTokenError / ProviderError. */
@@ -28,6 +30,7 @@ export function createApp(config: AppConfig = loadConfig()): App {
     config,
     users,
     messages,
+    attachments: createSupabaseAttachmentStore(),
     oauth: {
       authorizationUrl: (state) => auth.getAuthorizationUrl({ state }),
       completeCallback: async (code) => {

@@ -1,5 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import type { ProviderMessage } from '../types/provider';
+import type { AttachmentInfo, ProviderMessage } from '../types/provider';
 import { getSupabase } from './client';
 
 /** Persists normalised messages; the OAuth/sync layers depend on this interface, tests use an in-memory one. */
@@ -28,11 +28,19 @@ export interface ListFilter {
 export interface MessageReader {
   listMessages(userId: string, filter: ListFilter): Promise<MessageRow[]>;
   getMessageRow(userId: string, id: string): Promise<MessageRow | null>;
+  /** Drafts created through the API (rows with a draft_id), newest first. */
+  listDrafts(userId: string, limit: number): Promise<MessageRow[]>;
+  getDraftRow(userId: string, draftId: string): Promise<MessageRow | null>;
+  /** Marks a stored message as the body of a draft (or clears it with null). */
+  setDraftId(userId: string, id: string, draftId: string | null): Promise<void>;
   /** Every stored message of one thread, oldest first; empty when the thread is unknown for this user. */
   listThread(userId: string, threadId: string): Promise<MessageRow[]>;
   /** Writes the labels plus the read and starred flags derived from them; null when the row does not exist. */
   updateLabels(userId: string, id: string, labels: string[]): Promise<MessageRow | null>;
 }
+
+/** The columns a sync writes. draft_id is owned by the draft endpoints, so a sync upsert never touches it. */
+export type MessageWriteRow = Omit<MessageRow, 'draft_id'>;
 
 export interface MessageRow {
   user_id: string;
@@ -56,10 +64,13 @@ export interface MessageRow {
   is_starred: boolean;
   internal_date: string;
   size_estimate: number;
+  attachments: AttachmentInfo[];
+  /** Set only on drafts created or updated through the API; null for everything else. */
+  draft_id: string | null;
   synced_at: string;
 }
 
-export function toMessageRow(userId: string, message: ProviderMessage, syncedAt: Date = new Date()): MessageRow {
+export function toMessageRow(userId: string, message: ProviderMessage, syncedAt: Date = new Date()): MessageWriteRow {
   return {
     user_id: userId,
     gmail_id: message.id,
@@ -82,6 +93,7 @@ export function toMessageRow(userId: string, message: ProviderMessage, syncedAt:
     is_starred: message.isStarred,
     internal_date: message.receivedAt,
     size_estimate: message.sizeBytes,
+    attachments: message.attachments ?? [],
     synced_at: syncedAt.toISOString(),
   };
 }
@@ -89,7 +101,7 @@ export function toMessageRow(userId: string, message: ProviderMessage, syncedAt:
 const UPSERT_CHUNK = 50;
 
 const ROW_COLUMNS =
-  'user_id, gmail_id, thread_id, history_id, from_name, from_address, to_address, cc, bcc, subject, date_header, message_id_header, in_reply_to, body_plain, body_html, snippet, label_ids, is_read, is_starred, internal_date, size_estimate, synced_at';
+  'user_id, gmail_id, thread_id, history_id, from_name, from_address, to_address, cc, bcc, subject, date_header, message_id_header, in_reply_to, body_plain, body_html, snippet, label_ids, is_read, is_starred, internal_date, size_estimate, attachments, draft_id, synced_at';
 
 // Cursor parts reach the query as a PostgREST filter string, so only a strict alphabet is allowed through.
 const SAFE_ID = /^[A-Za-z0-9_-]+$/;
@@ -123,6 +135,29 @@ export function createSupabaseMessagesStore(client: SupabaseClient = getSupabase
       const { data, error } = await client.from('messages').select(ROW_COLUMNS).eq('user_id', userId).eq('gmail_id', id).maybeSingle();
       if (error) throw new Error(`messages.getMessageRow failed: ${error.message}`);
       return (data as unknown as MessageRow | null) ?? null;
+    },
+
+    async listDrafts(userId, limit) {
+      const { data, error } = await client
+        .from('messages')
+        .select(ROW_COLUMNS)
+        .eq('user_id', userId)
+        .not('draft_id', 'is', null)
+        .order('internal_date', { ascending: false })
+        .limit(limit);
+      if (error) throw new Error(`messages.listDrafts failed: ${error.message}`);
+      return (data ?? []) as unknown as MessageRow[];
+    },
+
+    async getDraftRow(userId, draftId) {
+      const { data, error } = await client.from('messages').select(ROW_COLUMNS).eq('user_id', userId).eq('draft_id', draftId).maybeSingle();
+      if (error) throw new Error(`messages.getDraftRow failed: ${error.message}`);
+      return (data as unknown as MessageRow | null) ?? null;
+    },
+
+    async setDraftId(userId, id, draftId) {
+      const { error } = await client.from('messages').update({ draft_id: draftId }).eq('user_id', userId).eq('gmail_id', id);
+      if (error) throw new Error(`messages.setDraftId failed: ${error.message}`);
     },
 
     async listThread(userId, threadId) {

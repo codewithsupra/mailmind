@@ -13,6 +13,11 @@ import * as getMessage from '../../app/api/v1/messages/[id]/route';
 import * as messageLabels from '../../app/api/v1/messages/[id]/labels/route';
 import * as thread from '../../app/api/v1/threads/[threadId]/route';
 import * as labels from '../../app/api/v1/labels/route';
+import * as drafts from '../../app/api/v1/drafts/route';
+import * as draftItem from '../../app/api/v1/drafts/[id]/route';
+import * as draftSend from '../../app/api/v1/drafts/[id]/send/route';
+import * as attachmentUpload from '../../app/api/v1/attachments/route';
+import * as attachmentDownload from '../../app/api/v1/messages/[id]/attachments/[attachmentId]/route';
 import * as webhook from '../../app/webhook/gmail/route';
 import * as renewWatch from '../../app/api/cron/renew-watch/route';
 
@@ -40,6 +45,11 @@ const ROUTES: Route[] = [
   { pattern: /^\/api\/v1\/messages\/([^/]+)$/, params: ['id'], module: getMessage },
   { pattern: /^\/api\/v1\/threads\/([^/]+)$/, params: ['threadId'], module: thread },
   { pattern: /^\/api\/v1\/labels$/, params: [], module: labels },
+  { pattern: /^\/api\/v1\/drafts$/, params: [], module: drafts },
+  { pattern: /^\/api\/v1\/drafts\/([^/]+)\/send$/, params: ['id'], module: draftSend },
+  { pattern: /^\/api\/v1\/drafts\/([^/]+)$/, params: ['id'], module: draftItem },
+  { pattern: /^\/api\/v1\/attachments$/, params: [], module: attachmentUpload },
+  { pattern: /^\/api\/v1\/messages\/([^/]+)\/attachments\/([^/]+)$/, params: ['id', 'attachmentId'], module: attachmentDownload },
   { pattern: /^\/webhook\/gmail$/, params: [], module: webhook },
   { pattern: /^\/api\/cron\/renew-watch$/, params: [], module: renewWatch },
 ];

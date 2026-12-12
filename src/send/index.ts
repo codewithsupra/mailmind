@@ -1,5 +1,5 @@
 import type { MessagesStore } from '../db/messages';
-import type { AccountSession, ProviderMessage, SendInput } from '../types/provider';
+import type { AccountSession, DraftInput, ProviderMessage, SendInput } from '../types/provider';
 
 export interface SendDeps {
   mailbox: Pick<AccountSession, 'sendMessage'>;
@@ -61,6 +61,40 @@ export function validateSendInput(input: SendInput): void {
     }
   }
 
+  if (Object.keys(errors).length > 0) throw new SendValidationError(errors);
+}
+
+/** Validates a draft: every field optional, but whatever is present must be well formed. Throws SendValidationError. */
+export function validateDraftInput(input: DraftInput): void {
+  const errors: Record<string, string> = {};
+  checkAddresses('to', input.to, false, errors);
+  checkAddresses('cc', input.cc, false, errors);
+  checkAddresses('bcc', input.bcc, false, errors);
+  if (input.subject !== undefined) {
+    if (typeof input.subject !== 'string' || input.subject.length > MAX_SUBJECT) errors.subject = `must be at most ${MAX_SUBJECT} characters`;
+    else if (LINE_BREAK.test(input.subject)) errors.subject = 'must not contain line breaks';
+  }
+  for (const field of ['text', 'html'] as const) {
+    if (input[field] !== undefined && typeof input[field] !== 'string') errors[field] = 'must be a string';
+  }
+  if (input.threadId !== undefined && (typeof input.threadId !== 'string' || input.threadId === '' || LINE_BREAK.test(input.threadId))) {
+    errors.threadId = 'must be a non-empty string';
+  }
+  if (input.inReplyTo !== undefined) {
+    if (typeof input.inReplyTo !== 'string' || input.inReplyTo === '' || LINE_BREAK.test(input.inReplyTo)) {
+      errors.inReplyTo = 'must be a non-empty string without line breaks';
+    } else if (!input.threadId) {
+      errors.inReplyTo = 'requires threadId';
+    }
+  }
+  if (Object.keys(errors).length > 0) throw new SendValidationError(errors);
+}
+
+/** A saved draft can be sent when it has a recipient and a body. Throws SendValidationError otherwise. */
+export function validateDraftSendable(draft: { to: unknown[]; text: string | null; html: string | null }): void {
+  const errors: Record<string, string> = {};
+  if (draft.to.length === 0) errors.to = 'at least one address is required';
+  if (!(draft.text ?? '') && !(draft.html ?? '')) errors.body = 'text or html is required';
   if (Object.keys(errors).length > 0) throw new SendValidationError(errors);
 }
 

@@ -1,5 +1,5 @@
 import { ProviderError } from '../errors';
-import type { EmailAddress, ProviderMessage } from '../../types/provider';
+import type { AttachmentInfo, EmailAddress, ProviderMessage } from '../../types/provider';
 
 /** Label the initial sync is restricted to. */
 export const GMAIL_INITIAL_SYNC_LABEL = 'INBOX';
@@ -164,6 +164,25 @@ export function extractBodies(payload: GmailPart | null | undefined): Bodies {
   return bodies;
 }
 
+/** Files attached anywhere in the part tree: parts that have a filename and a downloadable body. */
+export function extractAttachments(payload: GmailPart | null | undefined): AttachmentInfo[] {
+  const found: AttachmentInfo[] = [];
+  const walk = (part: GmailPart): void => {
+    const attachmentId = part.body?.attachmentId;
+    if (part.filename && attachmentId) {
+      found.push({
+        id: attachmentId,
+        filename: decodeMimeWords(part.filename),
+        mimeType: part.mimeType ?? 'application/octet-stream',
+        sizeBytes: part.body?.size ?? 0,
+      });
+    }
+    for (const child of part.parts ?? []) walk(child);
+  };
+  if (payload) walk(payload);
+  return found;
+}
+
 /** Converts a Gmail Message resource (format FULL) to the provider-neutral ProviderMessage. */
 export function normalizeGmailMessage(message: GmailMessage): ProviderMessage {
   const { id, threadId, historyId, internalDate } = message;
@@ -201,5 +220,6 @@ export function normalizeGmailMessage(message: GmailMessage): ProviderMessage {
     isStarred: labels.includes(STARRED_LABEL),
     receivedAt: new Date(receivedMs).toISOString(),
     sizeBytes: message.sizeEstimate ?? 0,
+    attachments: extractAttachments(message.payload),
   };
 }

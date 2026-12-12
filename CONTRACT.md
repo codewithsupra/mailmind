@@ -59,6 +59,7 @@ type ErrorResponse = {
 | `CURSOR_INVALID` | 400 | Pagination cursor malformed or from a different filter set |
 | `NOT_FOUND` | 404 | Message does not exist for this user |
 | `METHOD_NOT_ALLOWED` | 405 | The route does not accept this HTTP method; the `Allow` header lists the accepted ones |
+| `ATTACHMENT_TOO_LARGE` | 413 | An attachment is over the limit: an upload over 25 MB, or a download over 4 MB (the function response limit) |
 | `OAUTH_STATE_MISMATCH` | 400 | `state` missing, expired, or not a valid signed state issued by the start route |
 | `OAUTH_CODE_INVALID` | 400 | Google rejected the authorization `code` |
 | `OAUTH_SCOPE_DENIED` | 403 | User did not grant `gmail.modify` |
@@ -97,6 +98,8 @@ type Message = {
   isRead: boolean;
   internalDate: string;        // ISO 8601
   sizeEstimate: number;
+  attachments: Array<{ id: string; filename: string; mimeType: string; sizeBytes: number }>;
+  draftId: string | null;      // set only for drafts created through §4.13
 };
 ```
 
@@ -193,6 +196,7 @@ type SendRequest = {
   html?: string;           // at least one of text / html required
   threadId?: string;       // reply into an existing Gmail thread
   inReplyTo?: string;      // Message-ID header value of the parent; requires threadId
+  attachmentIds?: string[]; // uploaded through POST /api/v1/attachments (§4.14); at most 10
 };
 ```
 
@@ -389,6 +393,26 @@ type LabelsResponse = {
 
 **Errors:** `UNAUTHENTICATED` (401), `GMAIL_TOKEN_REVOKED` (401), `GMAIL_RATE_LIMITED` (429), `GMAIL_UPSTREAM_ERROR` (502), `INTERNAL_ERROR` (500).
 
+### 4.13 Drafts
+A draft is a Gmail draft whose message is also stored (label `DRAFT`, `draftId` set). The drafts folder is `GET /api/v1/messages?label=DRAFT`; a draft's `draftId` is what these routes take as `:id`. Drafts that exist only in Gmail (not created through these routes) appear in the list but cannot be edited here.
+
+**Draft fields** (all optional): `to`, `cc`, `bcc` (arrays of at most 50 valid addresses), `subject` (at most 998 characters, no line breaks), `text`, `html` (strings), `threadId`, `inReplyTo` (`inReplyTo` requires `threadId`).
+
+- `POST /api/v1/drafts` — saves a new draft (`users.drafts.create`). **`201`** `{ draft: { draftId: string, message: Message } }`.
+- `PATCH /api/v1/drafts/:id` — changes the fields given and keeps the rest (`users.drafts.update`). Gmail gives the draft's message a new id on every update; the old stored row is replaced. **`200`** `{ draft: { draftId, message } }`.
+- `DELETE /api/v1/drafts/:id` — deletes the Gmail draft and the stored copy. If Gmail has already lost the draft the stored copy is still cleared. **`204`**, no body.
+- `POST /api/v1/drafts/:id/send` — sends the saved draft (`users.drafts.send`); it needs at least one recipient and a body (`text` or `html`). The draft row is replaced by the sent message. **`200`** `{ message: Message }`. Not idempotent; nothing retries.
+
+**Errors:** `UNAUTHENTICATED` (401), `VALIDATION_FAILED` (400: a malformed field, or on send a missing `to` / body; `details.fields` names each), `NOT_FOUND` (404: no stored draft with this `draftId` for this user, or Gmail no longer has it), `GMAIL_TOKEN_REVOKED` (401), `GMAIL_RATE_LIMITED` (429), `GMAIL_UPSTREAM_ERROR` (502), `INTERNAL_ERROR` (500).
+
+### 4.14 Attachments
+
+**Upload (outgoing).** `POST /api/v1/attachments` with `{ filename: string (1–255), sizeBytes: integer (1–26214400) }` returns **`201`** `{ attachmentId: string, uploadUrl: string, expiresInSeconds: number }`. The client then `PUT`s the raw file bytes to `uploadUrl` (a signed Supabase Storage URL for a private bucket; two hours) with the file's `Content-Type`. Files never pass through the function, so the 4.5 MB request limit does not apply. Pass the `attachmentId`s in `attachmentIds` on `POST /api/v1/messages/send`, `POST /api/v1/drafts` or `PATCH /api/v1/drafts/:id`: at most 10 unique ids, 18 MB in total (Gmail's 25 MB limit after base64). On a draft update, `attachmentIds` replaces the draft's attachments; omitting it keeps the ones already on the draft (read back from Gmail). The body then becomes `multipart/mixed`.
+
+**Download (incoming).** `GET /api/v1/messages/:id/attachments/:attachmentId` — `attachmentId` is an `attachments[].id` of the stored message. Responds **`200`** with the file bytes, `Content-Type` of the attachment, `Content-Disposition: attachment` (UTF-8 filename), `X-Content-Type-Options: nosniff`, and `Content-Security-Policy: default-src 'none'; sandbox`, so a file from someone else's mail is never rendered as part of the app. Attachments over 4 MB are refused rather than truncated.
+
+**Errors:** `UNAUTHENTICATED` (401), `VALIDATION_FAILED` (400: bad upload request, or `attachmentIds` not an array of ids, unknown or another user's id, duplicates, more than 10, over 18 MB; `details.fields.attachmentIds`), `ATTACHMENT_TOO_LARGE` (413), `NOT_FOUND` (404: unknown message, or an attachment the message does not have), `GMAIL_TOKEN_REVOKED` (401), `GMAIL_RATE_LIMITED` (429), `GMAIL_UPSTREAM_ERROR` (502), `INTERNAL_ERROR` (500).
+
 ## 5. Data model — stored message
 
 Table `messages`. One row per Gmail message per user. Source paths refer to the Gmail API `users.messages.get` response with `format=full`.
@@ -417,6 +441,8 @@ Table `messages`. One row per Gmail message per user. Source paths refer to the 
 | `is_starred` | `boolean` | no | Derived: `'STARRED' = ANY(labelIds)` | Must stay consistent with `label_ids`; default `false` |
 | `internal_date` | `timestamptz` | no | `internalDate` (ms since epoch string → `to_timestamp(ms/1000)`) | Sort key |
 | `size_estimate` | `integer` | no | `sizeEstimate` | |
+| `attachments` | `jsonb` | no | `payload` parts with a filename and `body.attachmentId` | `[{ id, filename, mimeType, sizeBytes }]`; default `[]` |
+| `draft_id` | `text` | yes | `users.drafts` id | Set only by the draft endpoints (§4.13); a sync upsert never touches it. Unique per user when not null |
 | `synced_at` | `timestamptz` | no | — (set to `now()` on upsert) | |
 
 The initial sync upserts with conflict target `(user_id, gmail_id)` (Gmail ids are unique only within one mailbox, so `gmail_id` alone would let two users overwrite each other's rows). Header lookups are case-insensitive, and when a message has no `parts[]` the body comes from `payload.body.data` according to the payload's `mimeType`.

@@ -1,5 +1,5 @@
 import type { MessageRow } from '../db/messages';
-import type { EmailAddress, ProviderMessage } from '../types/provider';
+import type { AttachmentInfo, EmailAddress, ProviderMessage } from '../types/provider';
 
 /** The `Message` shape of CONTRACT.md §3.5. */
 export interface ApiMessage {
@@ -21,6 +21,9 @@ export interface ApiMessage {
   isRead: boolean;
   internalDate: string;
   sizeEstimate: number;
+  attachments: AttachmentInfo[];
+  /** Set when the message is a draft created through the API; the id the draft endpoints take. */
+  draftId: string | null;
 }
 
 export function providerMessageToApi(m: ProviderMessage): ApiMessage {
@@ -43,6 +46,8 @@ export function providerMessageToApi(m: ProviderMessage): ApiMessage {
     isRead: m.isRead,
     internalDate: m.receivedAt,
     sizeEstimate: m.sizeBytes,
+    attachments: m.attachments ?? [],
+    draftId: null,
   };
 }
 
@@ -72,5 +77,7 @@ export function rowToApi(row: MessageRow): ApiMessage {
     isRead: row.is_read,
     internalDate: iso(row.internal_date) as string,
     sizeEstimate: row.size_estimate,
+    attachments: row.attachments ?? [],
+    draftId: row.draft_id ?? null,
   };
 }

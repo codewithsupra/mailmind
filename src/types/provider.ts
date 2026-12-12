@@ -14,6 +14,15 @@ export interface EmailAddress {
   email: string;
 }
 
+/** A file attached to a received or stored message. */
+export interface AttachmentInfo {
+  /** Opaque identifier used to download the file. */
+  id: string;
+  filename: string;
+  mimeType: string;
+  sizeBytes: number;
+}
+
 /** A message in provider-neutral form. Timestamps are ISO 8601 UTC strings. */
 export interface ProviderMessage {
   id: string;
@@ -41,6 +50,8 @@ export interface ProviderMessage {
   /** When the mailbox received the message; the sort key for listings. */
   receivedAt: string;
   sizeBytes: number;
+  /** Files attached to the message; absent is the same as none. */
+  attachments?: AttachmentInfo[];
 }
 
 export interface Page<T> {
@@ -86,6 +97,13 @@ export interface ListMessagesQuery {
   unreadOnly?: boolean;
 }
 
+/** A file to attach to an outgoing message. */
+export interface OutgoingAttachment {
+  filename: string;
+  mimeType: string;
+  data: Buffer;
+}
+
 export interface SendInput {
   to: string[];
   cc?: string[];
@@ -98,6 +116,27 @@ export interface SendInput {
   threadId?: string;
   /** Message-ID header value of the message being replied to. */
   inReplyTo?: string;
+  attachments?: OutgoingAttachment[];
+}
+
+/** A draft's content: every field is optional, because a draft may be saved half written. */
+export interface DraftInput {
+  to?: string[];
+  cc?: string[];
+  bcc?: string[];
+  subject?: string;
+  text?: string;
+  html?: string;
+  threadId?: string;
+  inReplyTo?: string;
+  attachments?: OutgoingAttachment[];
+}
+
+export interface DraftResult {
+  /** The provider's draft identifier; it stays stable while the draft is edited. */
+  draftId: string;
+  /** The draft as a message. Its id changes every time the draft is updated. */
+  message: ProviderMessage;
 }
 
 /** The state of one message after a read-state change. */
@@ -171,6 +210,8 @@ export interface AccountSession {
   /** Returns complete messages, newest first. */
   listMessages(query: ListMessagesQuery): Promise<Page<ProviderMessage>>;
   getMessage(id: string): Promise<ProviderMessage>;
+  /** The bytes of one attachment of a message. */
+  getAttachment(messageId: string, attachmentId: string): Promise<Buffer>;
   /**
    * The mailbox's current change cursor. Read it BEFORE listing messages for a full sync and resume
    * listChanges from it afterwards: nothing that changes during the sync is missed.
@@ -180,6 +221,12 @@ export interface AccountSession {
   sendMessage(input: SendInput): Promise<ProviderMessage>;
   /** Marks every id read or unread; idempotent. */
   setReadState(ids: string[], read: boolean): Promise<ReadStateResult[]>;
+  createDraft(input: DraftInput): Promise<DraftResult>;
+  /** Replaces the draft's content; the returned message has a new id. Throws 'not_found' for an unknown draft. */
+  updateDraft(draftId: string, input: DraftInput): Promise<DraftResult>;
+  deleteDraft(draftId: string): Promise<void>;
+  /** Sends the draft as it is saved and returns the sent message. */
+  sendDraft(draftId: string): Promise<ProviderMessage>;
   /** Adds and removes labels on every id; idempotent. Returns each message's labels afterwards. */
   modifyLabels(ids: string[], change: LabelChange): Promise<ReadStateResult[]>;
   /** The label catalogue with live counts. */

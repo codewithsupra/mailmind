@@ -76,12 +76,14 @@ function harness(options: { user?: UserRecord | null; pages?: Array<{ history: G
         send: () => Promise.reject(new Error('unused')),
         modify: () => Promise.reject(new Error('unused')),
         batchModify: () => Promise.reject(new Error('unused')),
+        attachments: { get: () => Promise.reject(new Error('unused')) },
         get: ({ id }) => {
           messageGets.push(id);
           if (options.missing?.includes(id)) return Promise.reject({ code: 404, message: 'gone' });
           return Promise.resolve({ data: gmailMessage(id) });
         },
       },
+      drafts: { create: () => Promise.reject(new Error('unused')), update: () => Promise.reject(new Error('unused')), delete: () => Promise.reject(new Error('unused')), send: () => Promise.reject(new Error('unused')) },
       labels: { list: () => Promise.reject(new Error('unused')), get: () => Promise.reject(new Error('unused')) },
       getProfile: () => Promise.resolve({ data: { historyId: '900' } }),
       watch: () => Promise.reject(new Error('unused')),

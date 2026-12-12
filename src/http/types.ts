@@ -13,6 +13,8 @@ export interface HttpResponse {
   headers?: Record<string, string>;
   /** Serialized as JSON; omitted for an empty body. */
   body?: unknown;
+  /** A binary body (a file download). Sent as-is with the Content-Type header the handler sets; wins over `body`. */
+  bytes?: Uint8Array;
   /** Work to finish after the response is sent (Vercel waitUntil). Must never reject. */
   background?: Promise<void>;
 }

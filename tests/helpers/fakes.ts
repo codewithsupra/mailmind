@@ -3,7 +3,8 @@ import { toMessageRow, type ListFilter, type MessageReader, type MessageRow, typ
 import type { UserRecord, UsersStore } from '../../src/db/users';
 import { ProviderError } from '../../src/providers/errors';
 import type { OpenedMailbox } from '../../src/providers/gmail/session';
-import type { ChangeSet, LabelInfo, ProviderMessage, ReadStateResult, SendInput } from '../../src/types/provider';
+import { AttachmentMissingError, type AttachmentStore, type UploadTicket } from '../../src/storage/attachments';
+import type { ChangeSet, DraftInput, LabelInfo, OutgoingAttachment, ProviderMessage, ReadStateResult, SendInput } from '../../src/types/provider';
 
 export const SECRET = 'test-jwt-secret';
 export const FRONTEND = 'https://app.example.com';
@@ -90,7 +91,11 @@ export class FakeMessages implements MessagesStore, MessageReader {
   private key = (userId: string, id: string): string => `${userId}:${id}`;
 
   async upsertMessages(userId: string, messages: ProviderMessage[]): Promise<number> {
-    for (const m of messages) this.rows.set(this.key(userId, m.id), toMessageRow(userId, m));
+    // Like the real upsert, a sync write leaves draft_id alone.
+    for (const m of messages) {
+      const existing = this.rows.get(this.key(userId, m.id));
+      this.rows.set(this.key(userId, m.id), { ...toMessageRow(userId, m), draft_id: existing?.draft_id ?? null });
+    }
     return messages.length;
   }
   async deleteMessages(userId: string, ids: string[]): Promise<void> {
@@ -111,6 +116,19 @@ export class FakeMessages implements MessagesStore, MessageReader {
   async getMessageRow(userId: string, id: string): Promise<MessageRow | null> {
     return this.rows.get(this.key(userId, id)) ?? null;
   }
+  async listDrafts(userId: string, limit: number): Promise<MessageRow[]> {
+    return [...this.rows.values()]
+      .filter((r) => r.user_id === userId && r.draft_id !== null)
+      .sort((a, b) => (a.internal_date < b.internal_date ? 1 : -1))
+      .slice(0, limit);
+  }
+  async getDraftRow(userId: string, draftId: string): Promise<MessageRow | null> {
+    return [...this.rows.values()].find((r) => r.user_id === userId && r.draft_id === draftId) ?? null;
+  }
+  async setDraftId(userId: string, id: string, draftId: string | null): Promise<void> {
+    const row = this.rows.get(this.key(userId, id));
+    if (row) this.rows.set(this.key(userId, id), { ...row, draft_id: draftId });
+  }
   async listThread(userId: string, threadId: string): Promise<MessageRow[]> {
     return [...this.rows.values()]
       .filter((r) => r.user_id === userId && r.thread_id === threadId)
@@ -125,13 +143,38 @@ export class FakeMessages implements MessagesStore, MessageReader {
   }
 }
 
+/** In-memory outgoing-attachment store: uploads are "put" by the test through `files`. */
+export class FakeAttachments implements AttachmentStore {
+  readonly files = new Map<string, OutgoingAttachment>();
+  readonly tickets: Array<{ userId: string; filename: string }> = [];
+  private seq = 0;
+  async createUpload(userId: string, file: { filename: string }): Promise<UploadTicket> {
+    this.seq += 1;
+    this.tickets.push({ userId, filename: file.filename });
+    const attachmentId = `00000000-0000-4000-8000-${String(this.seq).padStart(12, '0')}`;
+    return { attachmentId, uploadUrl: `https://storage.example.test/upload/${attachmentId}`, expiresInSeconds: 7200 };
+  }
+  async load(userId: string, ids: string[]): Promise<OutgoingAttachment[]> {
+    return ids.map((id) => {
+      const file = this.files.get(`${userId}:${id}`);
+      if (!file) throw new AttachmentMissingError(id);
+      return file;
+    });
+  }
+}
+
 export interface FakeMailboxState {
+  /** Attachment bytes by `${messageId}:${attachmentId}`. */
+  attachmentData?: Record<string, Buffer>;
   inbox: ProviderMessage[];
   failWith?: ProviderError;
   calls: string[];
   sent: SendInput[];
   /** Every modifyLabels call, in order. */
   modified: Array<{ ids: string[]; add: string[]; remove: string[] }>;
+  /** Drafts held by the fake Gmail, by draft id. */
+  drafts?: Map<string, ProviderMessage>;
+  draftSeq?: number;
   /** What listLabels returns. */
   labels?: LabelInfo[];
   flushes: number;
@@ -140,6 +183,18 @@ export interface FakeMailboxState {
   /** Opened mailboxes, in order, by googleId. */
   opened?: string[];
   watchExpiresAt?: string;
+}
+
+function draftMessage(id: string, input: DraftInput): ProviderMessage {
+  return providerMessage(id, {
+    labels: ['DRAFT'],
+    isRead: true,
+    ...(input.threadId ? { threadId: input.threadId } : {}),
+    to: (input.to ?? []).map((email) => ({ name: null, email })),
+    subject: input.subject ?? null,
+    text: input.text ?? null,
+    html: input.html ?? null,
+  });
 }
 
 export function makeMailbox(state: FakeMailboxState, user?: UserRecord): OpenedMailbox {
@@ -160,6 +215,12 @@ export function makeMailbox(state: FakeMailboxState, user?: UserRecord): OpenedM
       const found = state.inbox.find((m) => m.id === id);
       if (!found) throw new ProviderError('not_found', 'gone');
       return found;
+    },
+    async getAttachment(messageId, attachmentId) {
+      guard('getAttachment');
+      const data = state.attachmentData?.[`${messageId}:${attachmentId}`];
+      if (!data) throw new ProviderError('not_found', 'no such attachment');
+      return data;
     },
     async getSyncCursor() {
       guard('getSyncCursor');
@@ -189,6 +250,35 @@ export function makeMailbox(state: FakeMailboxState, user?: UserRecord): OpenedM
         return { id, labels, isRead: !labels.includes('UNREAD') };
       });
     },
+    async createDraft(input) {
+      guard('createDraft');
+      const drafts = (state.drafts ??= new Map());
+      state.draftSeq = (state.draftSeq ?? 0) + 1;
+      const draftId = `dr${state.draftSeq}`;
+      const message = draftMessage(`dm${state.draftSeq}`, input);
+      drafts.set(draftId, message);
+      return { draftId, message };
+    },
+    async updateDraft(draftId, input) {
+      guard('updateDraft');
+      const drafts = (state.drafts ??= new Map());
+      if (!drafts.has(draftId)) throw new ProviderError('not_found', 'no such draft');
+      state.draftSeq = (state.draftSeq ?? 0) + 1;
+      const message = draftMessage(`dm${state.draftSeq}`, input);
+      drafts.set(draftId, message);
+      return { draftId, message };
+    },
+    async deleteDraft(draftId) {
+      guard('deleteDraft');
+      if (!state.drafts?.delete(draftId)) throw new ProviderError('not_found', 'no such draft');
+    },
+    async sendDraft(draftId) {
+      guard('sendDraft');
+      const draft = state.drafts?.get(draftId);
+      if (!draft) throw new ProviderError('not_found', 'no such draft');
+      state.drafts?.delete(draftId);
+      return { ...draft, id: `sent-${draft.id}`, labels: ['SENT'] };
+    },
     async listLabels() {
       guard('listLabels');
       return state.labels ?? [];
@@ -207,6 +297,7 @@ export function makeMailbox(state: FakeMailboxState, user?: UserRecord): OpenedM
 
 export interface Harness {
   app: App;
+  attachments: FakeAttachments;
   users: FakeUsers;
   messages: FakeMessages;
   mailbox: FakeMailboxState;
@@ -217,6 +308,7 @@ export interface Harness {
 export function makeHarness(options: { users?: UserRecord[]; completeCallback?: App['oauth']['completeCallback'] } = {}): Harness {
   const users = new FakeUsers(options.users ?? [makeUser({ lastSyncedAt: '2024-05-05T00:00:00.000Z' })]);
   const messages = new FakeMessages();
+  const attachments = new FakeAttachments();
   const mailbox: FakeMailboxState = { inbox: [], calls: [], sent: [], modified: [], flushes: 0 };
   const now = { value: new Date('2024-05-05T00:00:30.000Z') }; // 30 s after the default lastSyncedAt: fresh
   const logs: string[] = [];
@@ -231,6 +323,7 @@ export function makeHarness(options: { users?: UserRecord[]; completeCallback?: 
     },
     users,
     messages,
+    attachments,
     oauth: {
       authorizationUrl: (state) => `https://accounts.google.com/o/oauth2/v2/auth?state=${encodeURIComponent(state)}&access_type=offline`,
       completeCallback: options.completeCallback ?? (async () => ({ user: [...users.rows.values()][0] })),
@@ -242,5 +335,5 @@ export function makeHarness(options: { users?: UserRecord[]; completeCallback?: 
     now: () => now.value,
     log: (message, detail) => logs.push(`${message} ${typeof detail === 'string' ? detail : ''}`.trim()),
   };
-  return { app, users, messages, mailbox, logs, now };
+  return { app, attachments, users, messages, mailbox, logs, now };
 }

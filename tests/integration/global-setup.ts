@@ -6,7 +6,7 @@ const REQUIRED: Record<string, string> = {
   users:
     'id, google_id, email, access_token_encrypted, refresh_token_encrypted, token_expiry, history_id, watch_expiry, reauth_required, last_synced_at',
   messages:
-    'user_id, gmail_id, thread_id, history_id, from_name, from_address, to_address, cc, bcc, subject, date_header, message_id_header, in_reply_to, body_plain, body_html, snippet, label_ids, is_read, is_starred, internal_date, size_estimate, synced_at',
+    'user_id, gmail_id, thread_id, history_id, from_name, from_address, to_address, cc, bcc, subject, date_header, message_id_header, in_reply_to, body_plain, body_html, snippet, label_ids, is_read, is_starred, internal_date, size_estimate, draft_id, attachments, synced_at',
 };
 
 /** Fails the whole integration run, loudly, when the database is unreachable or the schema is not the contract's. */

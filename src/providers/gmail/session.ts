@@ -12,25 +12,32 @@ import {
 import { decryptToken, tokenAad } from './crypto';
 import { listGmailChanges } from './history';
 import { GmailReader } from './reader';
+import { getGmailAttachment } from './attachments';
+import { createGmailDraft, deleteGmailDraft, sendGmailDraft, updateGmailDraft } from './drafts';
 import { listGmailLabels } from './labels';
 import { modifyGmailLabels, setGmailReadState } from './read-state';
 import { sendGmailMessage } from './send';
 import { registerWatch } from './watch';
 
 /** The read side of a Gmail account session: list, get, sync cursor and the change feed. */
-export type GmailMailbox = Pick<AccountSession, 'listMessages' | 'getMessage' | 'getSyncCursor' | 'listChanges' | 'sendMessage' | 'setReadState' | 'modifyLabels' | 'listLabels' | 'watchChanges'>;
+export type GmailMailbox = Pick<AccountSession, 'listMessages' | 'getMessage' | 'getAttachment' | 'getSyncCursor' | 'listChanges' | 'sendMessage' | 'setReadState' | 'modifyLabels' | 'listLabels' | 'createDraft' | 'updateDraft' | 'deleteDraft' | 'sendDraft' | 'watchChanges'>;
 
 export function createGmailMailbox(api: GmailApi, pubsubTopic = ''): GmailMailbox {
   const reader = new GmailReader(api);
   return {
     listMessages: (query) => reader.listMessages(query),
     getMessage: (id) => reader.getMessage(id),
+    getAttachment: (messageId, attachmentId) => getGmailAttachment(api, messageId, attachmentId),
     getSyncCursor: () => reader.getSyncCursor(),
     listChanges: (sinceCursor) => listGmailChanges(api, sinceCursor),
     sendMessage: (input) => sendGmailMessage(api, input),
     setReadState: (ids, read) => setGmailReadState(api, ids, read),
     modifyLabels: (ids, change) => modifyGmailLabels(api, ids, change),
     listLabels: () => listGmailLabels(api),
+    createDraft: (input) => createGmailDraft(api, input),
+    updateDraft: (draftId, input) => updateGmailDraft(api, draftId, input),
+    deleteDraft: (draftId) => deleteGmailDraft(api, draftId),
+    sendDraft: (draftId) => sendGmailDraft(api, draftId),
     watchChanges: () => registerWatch(api, pubsubTopic),
   };
 }

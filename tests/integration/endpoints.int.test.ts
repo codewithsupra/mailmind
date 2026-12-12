@@ -429,7 +429,7 @@ describe('4.3 GET /api/v1/messages', () => {
     expect(body.messages[0].id).toBe('m-29');
     expect(body.nextCursor).not.toBeNull();
     expect(Object.keys(body.messages[0]).sort()).toEqual(
-      ['bcc', 'cc', 'date', 'historyId', 'html', 'id', 'internalDate', 'inReplyTo', 'isRead', 'labelIds', 'messageIdHeader', 'sizeEstimate', 'snippet', 'subject', 'text', 'threadId', 'to', 'from'].sort(),
+      ['attachments', 'bcc', 'cc', 'date', 'draftId', 'historyId', 'html', 'id', 'internalDate', 'inReplyTo', 'isRead', 'labelIds', 'messageIdHeader', 'sizeEstimate', 'snippet', 'subject', 'text', 'threadId', 'to', 'from'].sort(),
     );
   });
 

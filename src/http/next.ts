@@ -80,6 +80,7 @@ export function toRoute(handler: Handler, options: RouteOptions): RouteFn {
       const response: HttpResponse = await handler(req);
       if (response.background) keepAlive(response.background);
       const responseHeaders = { ...cors, ...response.headers };
+      if (response.bytes) return new Response(Buffer.from(response.bytes), { status: response.status, headers: responseHeaders });
       if (response.body === undefined) return new Response(null, { status: response.status, headers: responseHeaders });
       return jsonResponse(response.status, response.body, responseHeaders);
     } catch (err) {

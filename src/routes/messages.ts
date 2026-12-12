@@ -9,6 +9,7 @@ import { queryValue, type Handler, type HttpRequest } from '../http/types';
 import { withAuth } from '../middleware/auth';
 import { ProviderError } from '../providers/errors';
 import { sendMessage } from '../send';
+import { resolveAttachmentIds } from './attachments';
 import { runIncrementalSync, runInitialSync } from '../sync';
 import type { SendInput } from '../types/provider';
 
@@ -144,6 +145,8 @@ export function sendHandler(getApp: () => App): Handler {
         if (value !== undefined) input[key] = value;
       }
       const user = await requireUser(app, userId);
+      const attachments = await resolveAttachmentIds(app, user.id, (req.body as Record<string, unknown>).attachmentIds);
+      if (attachments) input.attachments = attachments;
       const sent = await withMailbox(app, user, (mailbox) =>
         sendMessage({ mailbox, messages: app.messages }, { id: user.id }, input as unknown as SendInput),
       );
