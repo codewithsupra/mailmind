@@ -354,3 +354,179 @@ Contract-first plus fakes lets you move fast without breaking things; security i
 | UI | `app/_components/*`, `app/globals.css`, `docs/design-system` |
 
 **Practice:** open three of these files and explain them out loud without notes. That is the real preparation.
+
+---
+
+# PART TWO: the whole project, end to end
+
+Part one explained how the product works. Part two covers everything around it: where it came from, how it was built and set up, what every piece of infrastructure is, the full API, the tooling, and the process. An interviewer can ask about any of it.
+
+## 20. Project history and how it was built
+
+- **Origin:** I first built a backend-only "data liberation" sync engine (the `vibemail-be` project): Gmail OAuth, encrypted tokens, push sync, send, read/unread, a daily cron, 179 live tests, all specified in a contract file. It was modelled on a public reference project (`JacintoDesign/vibemail-fullstack`) that has a Gmail engine, a Next.js UI and a semantic-search "memory" layer.
+- **MailMind** is the evolution into a complete product: I copied the proven backend into a new public repo and added the missing mail features, a much stronger AI layer, a real frontend, demo mode, CI, and docs. Fresh git history, MIT licence.
+- **Build discipline:** units built strictly in order, each with a "verified when" condition (provider interface, OAuth, initial sync, webhook, send, HTTP entry points, watch renewal). No unit starts until the previous one's tests pass.
+- **Spec first:** `CONTRACT.md` (acceptance criteria, every route, every error code, the data model with each field's Gmail source) was written before the code, and any behaviour change amends it in the same commit.
+- **Two-session architecture (from the original build):** server logic and database schema were developed separately, with a rule that the schema is not merged until the server tests pass. In MailMind the migrations live in `migrations/` and were applied to the live database by hand after the tests passed.
+- **Phases:** 1 skeleton and deploy, 2 mail features (threads, drafts, labels, attachments), 3 memory and AI (embeddings, search, Q&A, summaries, drafts, triage, digest, streaming chat), 4 frontend, 5 demo mode, 6 docs.
+- **How AI assistance was used (be straight about it):** I directed the design and made the decisions listed in section 8; an AI coding assistant wrote much of the code under my review, and the test suites, the contract and this guide are how I verify and own it. Be ready to open any file and explain it.
+
+## 21. Tech stack: what each piece is and why
+
+| Piece | What it is | Why chosen |
+|---|---|---|
+| **Node 22 + TypeScript 6 (strict, no `any`)** | Runtime and language | Type safety across the API contract; pinned to 6.x because TypeScript 7 breaks `ts-jest`/`ts-node` |
+| **Next.js 15 (App Router) + React 19** | Framework for both the UI and the API route handlers | One framework, one deploy, serverless functions for free |
+| **Supabase** | Hosted Postgres + pgvector + Storage + Edge Functions | Free tier, one platform for DB, files and the embedding function |
+| **googleapis** | Official Google client | Handles OAuth token refresh; rule: never call Gmail without it |
+| **Anthropic SDK** | Claude API client | Streaming support, Haiku-class model |
+| **Jest + supertest** | Test runner and HTTP assertions | Fast, in-band, works for unit and integration projects |
+| **Docker (`pgvector/pgvector:pg15` + PostgREST)** | Local database for integration tests | Real Postgres without needing a cloud project |
+| **ESLint (typescript-eslint)** | Linting | `no-explicit-any` is an error |
+| **GitHub Actions** | CI | Typecheck, lint, tests, build on every push |
+| **Vercel** | Hosting for functions and the cron | Free tier, git-push deploys |
+
+## 22. Infrastructure and accounts (what exists where)
+
+- **GitHub:** public repo `codewithsupra/mailmind`, CI workflow in `.github/workflows/ci.yml`.
+- **Vercel:** project deployed at `mailmind-iota.vercel.app`; every push to `main` deploys; env vars live here; the daily cron is declared in `vercel.json`.
+- **Supabase project `mailmind`:** Postgres with the `vector` extension, a Storage bucket for attachments, and the `embed` Edge Function (`supabase/functions/embed`).
+- **Google Cloud:** one OAuth client (redirect URI for the new domain), the Gmail API enabled, a Pub/Sub topic with `gmail-api-push@system.gserviceaccount.com` allowed to publish, and a push subscription pointing at `/webhook/gmail?token=…`. The OAuth consent screen is in **testing** mode (limited to listed test users).
+- **Anthropic:** an API key for Claude (needs credit for live AI answers).
+- **Environment variables** (documented in `CONTRACT.md` section 7 and `.env.example`):
+
+| Variable | Purpose |
+|---|---|
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI` | OAuth client and callback |
+| `GOOGLE_PUBSUB_TOPIC`, `GOOGLE_PUBSUB_VERIFICATION_TOKEN` | Watch topic and the webhook secret |
+| `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` | Database access (server only) |
+| `JWT_SECRET` | Signs session tokens and the OAuth `state` |
+| `ENCRYPTION_KEY` | 32 random bytes, base64, for AES-256-GCM token encryption |
+| `FRONTEND_URL` | CORS origin and post-login redirect |
+| `CRON_SECRET` | Authorises the daily job |
+| `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL` | Claude access and optional model override |
+| `AI_DAILY_TOKEN_BUDGET`, `AI_DEMO_TOKEN_BUDGET` | Token budgets (100,000 / 15,000 by default) |
+
+## 23. Full API reference (base path `/api/v1`)
+
+Auth: `Authorization: Bearer <JWT>` on everything except the OAuth routes, the demo session, the webhook, and the cron (own secret).
+
+| Area | Routes |
+|---|---|
+| **Auth** | `GET /auth/google/start`, `GET /auth/google/callback` |
+| **Demo** | `POST /demo/session` |
+| **Messages** | `GET /messages` (cursor pagination, filters), `GET /messages/:id`, `POST /messages/send`, `POST /messages/read`, `POST /messages/unread` (batch), `POST /messages/:id/read`, `POST /messages/:id/unread`, `/messages/:id/labels` (star, archive, trash, labels) |
+| **Threads** | `GET /threads/:threadId`, `POST /threads/:threadId/summary` |
+| **Drafts** | `GET/POST /drafts`, `GET/PATCH/DELETE /drafts/:id`, `POST /drafts/:id/send` |
+| **Labels** | `GET/POST /labels` |
+| **Attachments** | `POST /attachments` (signed upload URL), `GET /messages/:id/attachments/:attachmentId` (download) |
+| **Settings** | `GET/PATCH /settings` (AI on/off, demo flag) |
+| **Search / memory** | `GET /search?q=`, `GET /messages/:id/related` |
+| **AI** | `POST /ai/ask`, `POST /ai/chat` (SSE), `POST /ai/digest`, `POST /ai/triage`, `POST /messages/:id/draft-reply` |
+| **Outside `/api/v1`** | `POST /webhook/gmail` (Pub/Sub), `GET /api/cron/renew-watch` (daily job) |
+
+**Conventions you should state:** every error is `{ error: { code, message, details? } }` with a stable code; list endpoints use **cursor** pagination (a cursor from a different filter set is rejected with `CURSOR_INVALID`); IDs are Gmail ids; timestamps are ISO 8601 UTC; `/api/v1` is versioned so a breaking change can ship as `/v2`.
+
+**The error codes (each has a test):** `UNAUTHENTICATED` 401, `VALIDATION_FAILED` 400, `CURSOR_INVALID` 400, `NOT_FOUND` 404, `METHOD_NOT_ALLOWED` 405, `AI_DISABLED` 403, `RATE_LIMITED` 429, `AI_BUDGET_EXCEEDED` 429, `AI_UPSTREAM_ERROR` 502, `DEMO_RESTRICTED` 403, `DEMO_UNAVAILABLE` 503, `ATTACHMENT_TOO_LARGE` 413, `OAUTH_STATE_MISMATCH` 400, `OAUTH_CODE_INVALID` 400, `OAUTH_SCOPE_DENIED` 403, `OAUTH_NO_REFRESH_TOKEN` 400, `WEBHOOK_UNAUTHENTICATED` 401, `GMAIL_TOKEN_REVOKED` 401, `GMAIL_RATE_LIMITED` 429, `GMAIL_UPSTREAM_ERROR` 502, `CONFIG_ERROR` 500, `INTERNAL_ERROR` 500.
+
+**Why stable error codes:** clients branch on the code, not the message; unknown failures become `INTERNAL_ERROR` so internals never leak.
+
+## 24. Developer workflow (commands you should know cold)
+
+| Command | What it does |
+|---|---|
+| `npm run dev` | Next.js dev server |
+| `npm run typecheck` / `npm run lint` | `tsc --noEmit` / ESLint |
+| `npm run test:unit` | Unit tests with fakes, no network |
+| `eval "$(npm run -s stack:up)"` | Starts local Postgres + pgvector + PostgREST in Docker and exports the DB variables |
+| `npm run test:integration` | Integration tests against that database |
+| `npm run stack:down` | Removes the Docker stack |
+| `npm run build` | Production Next.js build |
+| `npm run seed:demo` | Builds the demo template mailbox and embeds it (run once per database) |
+
+**Deploy flow:** push to `main`, GitHub Actions runs checks, Vercel builds and deploys. **Database changes:** write a numbered migration plus a `.down.sql`, mirror it in the local test schema, apply it to Supabase after tests pass.
+
+## 25. Repository map (everything)
+
+```
+app/                      Next.js pages, UI components, and thin route adapters
+  api/v1/**/route.ts      one file per route, each wraps a handler
+  webhook/gmail           Pub/Sub receiver
+  api/cron/renew-watch    daily job entry
+  _components/            MailApp, MessageList, Reader, Compose, Overlays, EmailFrame
+lib/                      browser helpers: api client, SSE parser, formatting, types
+src/
+  routes/                 request handlers (framework-agnostic)
+  http/                   request/response types, error envelope, Next adapter, SSE
+  middleware/auth.ts      JWT sign and verify
+  providers/gmail/        OAuth, crypto, message normaliser, history, send, MIME
+  sync/                   initial and incremental sync
+  webhook/                Pub/Sub push logic
+  cron/                   watch renewal and fallback sync
+  memory/                 chunking, embeddings, vector store, indexing
+  ai/                     reasoner (Claude), prompts, features
+  limits/                 rate limits and token budgets
+  demo/                   corpus, demo mailbox, sessions, seeding
+  db/                     repository interfaces and Supabase implementations
+  storage/, send/, types/ attachments, send layer, provider interface
+migrations/               0001 to 0006 SQL (+ down scripts)
+supabase/functions/embed  Edge Function (gte-small)
+scripts/seed-demo.ts      seeds the demo template
+tests/                    unit, integration, helpers (fakes), local Docker stack
+docs/                     design system, screenshots, this guide
+CONTRACT.md               the spec: routes, errors, data model, env vars
+```
+
+## 26. Frontend details worth knowing
+
+- Client-side app in Next.js; token from the `#token=` fragment is stored in `localStorage` and attached by one `api()` helper that also handles 401 (clear token, reload) and maps error codes to friendly messages.
+- `MailApp` owns state (folder, selected thread, AI on/off, demo flag); `MessageList`, `Reader`, `Compose`, `Overlays` are presentational pieces.
+- `EmailFrame` renders HTML mail inside a **sandboxed iframe** so email markup cannot run scripts or touch the app.
+- Streaming chat: `streamPost` reads the response body, `drainSse` splits it into events, each `token` event appends to the current answer, `[n]` markers become citation buttons.
+- Accessibility: roles and labels on lists, dialogs and tabs, `aria-live` for AI results, visible focus, reduced-motion respected, keyboard shortcuts.
+- Design: the "VibeMail Glass" system documented in `docs/design-system` (dark glass panels, monospace type, one accent colour).
+
+## 27. Demo mode, step by step (the full story)
+
+1. Visitor clicks "Try the demo"; the browser POSTs `/demo/session`.
+2. Server checks the global limit (12 per hour), creates a user `demo:<uuid>`, calls `clone_demo_mailbox` to copy the template mailbox (messages, labels, vectors) and shifts dates so the newest mail is recent.
+3. Server returns a 24-hour JWT; the browser stores it and loads the app.
+4. All requests use normal handlers, but the mailbox implementation is the `DemoMailbox`, which reads and writes only the database.
+5. Banner explains it is sample mail; "Use my own Gmail" starts real OAuth.
+6. Daily cron deletes expired demo users and their data.
+- **Seeding:** `npm run seed:demo` creates the template account `demo:template`, writes about 190 generated emails (threads, newsletters, receipts, alerts), and embeds all of them.
+
+## 28. Problems hit and how they were fixed (great "tell me about a bug" material)
+
+| Problem | Root cause | Fix |
+|---|---|---|
+| Seeding embeddings failed (HTTP 546) | Edge runtime under load rejected large batches | Retry with exponential backoff, batch of 8, injectable `sleep` so tests stay fast |
+| A JWT test failed with an expired token | Test used a fake 2024 clock but the app checked real time | Decode the token and assert `exp - iat = 86400` |
+| Demo SQL ran before its tables existed | Ordering in the local schema file | Moved to the end of the schema |
+| TypeScript 7 broke tooling | Peer-dependency conflict with `ts-jest`/`ts-node` | Pinned to 6.x, documented, no `--force` |
+| ts-node standalone script failed to compile | Compiler options differed from the project's | Pass explicit options (including `rootDir`) in the script command |
+| Screenshots of the live demo showed an empty list | Captured before the list loaded | Waited for the list, then captured |
+| Streaming test failed under Jest | Dynamic `import()` needs a flag in this setup | Used a static import of the mocked SDK |
+| Chat rate-limit test failed | Earlier calls had already used the per-minute budget | Reset the counters between phases of the test |
+
+## 29. Cost and limits
+
+Everything runs on free tiers; the only variable cost is Anthropic. Worst-case daily spend is bounded: real users have a 100,000-token daily budget, demo visitors 15,000, and at most 12 demo sessions an hour. Hobby plan limits (function duration, request size 4.5 MB) shaped the design: attachments upload directly to Storage via signed URLs; downloads are capped at 4 MB through the function.
+
+## 30. Google OAuth verification (a topic interviewers love)
+
+`gmail.modify` is a **restricted scope**. Public apps using it must pass Google's verification and an annual third-party security assessment. Until then the app stays in **testing mode** with up to 100 named test users. That limitation is the reason demo mode exists: it lets anyone try the product without needing Google approval.
+
+## 31. If they ask "show me the code"
+
+Pick one path and walk it end to end: **webhook to database**: `app/webhook/gmail` → `src/routes/webhook.ts` → `src/webhook/gmail.ts` → `src/sync/index.ts` → `src/db/messages.ts`; or **question to cited answer**: `app/api/v1/ai/chat/route.ts` → `chatHandler` in `src/routes/ai.ts` → `src/memory/*` (embed + `match_messages`) → `src/ai/features.ts` (`chatRequest`, `citedNumbers`) → `src/ai/reasoner.ts` (`stream`). Practise both out loud.
+
+## 32. Final checklist before an interview
+
+- [ ] Draw the diagram in section 4 from memory.
+- [ ] Say the push-sync chain without notes (section 7.2).
+- [ ] Explain the AES-GCM + AAD choice in one sentence.
+- [ ] Explain prompt-injection defences in four bullets.
+- [ ] Name three limitations before being asked (section 15).
+- [ ] Open the live demo and use search and chat once, so you can describe it from experience.
+- [ ] Know the numbers in section 18.
