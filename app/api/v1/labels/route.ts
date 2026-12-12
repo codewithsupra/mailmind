@@ -1,4 +1,4 @@
-import { clientRoute, type RouteFn } from '../../../../src/http/next';
+import { clientRoute } from '../../../../src/http/next';
 import { listLabelsHandler } from '../../../../src/routes/labels';
 
 export const runtime = 'nodejs';

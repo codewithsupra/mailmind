@@ -1,4 +1,4 @@
-import { clientRoute, type RouteFn } from '../../../../../src/http/next';
+import { clientRoute } from '../../../../../src/http/next';
 import { getThreadHandler } from '../../../../../src/routes/threads';
 
 export const runtime = 'nodejs';
