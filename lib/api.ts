@@ -1,5 +1,7 @@
 'use client';
 
+import { drainSse, type SseEvent } from './sse';
+
 const TOKEN_KEY = 'mailmind.token';
 
 export class ApiClientError extends Error {
@@ -79,6 +81,31 @@ async function raw(method: string, path: string, body?: unknown, query?: Query):
 export async function api<T>(method: string, path: string, body?: unknown, query?: Query): Promise<T> {
   const res = await raw(method, path, body, query);
   return res.status === 204 ? (undefined as T) : ((await res.json()) as T);
+}
+
+/** POSTs to a streaming endpoint and calls `onEvent` for each server-sent event as it arrives. */
+export async function streamPost(path: string, body: unknown, onEvent: (e: SseEvent) => void, signal?: AbortSignal): Promise<void> {
+  const res = await fetch(url(path), {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${getToken() ?? ''}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+    signal,
+  });
+  if (!res.ok || !res.body) {
+    const parsed = (await res.json().catch(() => null)) as { error?: { code: string; message: string } } | null;
+    throw new ApiClientError(parsed?.error?.code ?? 'INTERNAL_ERROR', parsed?.error?.message ?? 'Something went wrong.', res.status);
+  }
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    const drained = drainSse(buffer);
+    buffer = drained.rest;
+    drained.events.forEach(onEvent);
+  }
 }
 
 /** Downloads an attachment through the API (the endpoint needs the Bearer token, so a plain link will not do). */

@@ -1,4 +1,4 @@
-import type { CompleteRequest, Completion, Reasoner } from '../../src/ai/reasoner';
+import type { CompleteRequest, Completion, Reasoner, StreamPart, StreamRequest } from '../../src/ai/reasoner';
 import { EMBEDDING_DIMENSIONS, type Embedder } from '../../src/memory/embedder';
 import type { Limits, LimitResult } from '../../src/limits';
 import type { ChunkInput, MatchHit, MemoryStore } from '../../src/memory/store';
@@ -91,6 +91,20 @@ export class FakeReasoner implements Reasoner {
   reply(value: unknown): this {
     this.replies.push(typeof value === 'string' ? value : JSON.stringify(value));
     return this;
+  }
+  readonly streamRequests: StreamRequest[] = [];
+  /** Text pieces yielded before a queued Error is thrown, to simulate a failure part-way through an answer. */
+  streamTextBeforeError: string | null = null;
+  async *stream(request: StreamRequest): AsyncGenerator<StreamPart> {
+    this.streamRequests.push(request);
+    const next = this.replies.shift();
+    if (next === undefined) throw new Error('FakeReasoner has no reply queued');
+    if (next instanceof Error) {
+      if (this.streamTextBeforeError) yield { type: 'text', text: this.streamTextBeforeError };
+      throw next;
+    }
+    for (let i = 0; i < next.length; i += 6) yield { type: 'text', text: next.slice(i, i + 6) };
+    yield { type: 'done', tokens: this.tokensPerCall, truncated: false };
   }
   async complete(request: CompleteRequest): Promise<Completion> {
     this.requests.push(request);

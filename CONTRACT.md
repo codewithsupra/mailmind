@@ -439,10 +439,13 @@ All are `POST`, require a Bearer token and AI turned on (§4.15), and share thre
 | Route | Body | Response `200` |
 |---|---|---|
 | `/api/v1/ai/ask` | `{ question: string (1–500) }` | `{ answer, citations: [{ number, message: Message }] }` — the 6 best-matching stored messages are the sources; with none stored, a fixed "nothing found" answer and no model call |
+| `/api/v1/ai/chat` | `{ question: string (1–500), history?: [{ role: "user" \| "assistant", content: string (1–4000) }] }` (at most 10 turns, alternating, starting with the user and ending with the assistant) | `text/event-stream`, see below |
 | `/api/v1/threads/:threadId/summary` | none | `{ threadId, summary, actionItems: [{ task, owner \| null, due \| null }] }` (latest 10 messages) |
 | `/api/v1/messages/:id/draft-reply` | `{ instruction?: string (≤500) }` | `{ draft: { text } }` — plain text only; save it with §4.13 and send it yourself |
 | `/api/v1/ai/triage` | `{ limit?: 1–15, default 10 }` | `{ items: [{ id, priority: "high" \| "normal" \| "low", reason }] }` for the newest unread INBOX mail |
 | `/api/v1/ai/digest` | none | `{ topics: [{ title, summary, messageIds }] }` (at most 6, from the newest 25 INBOX messages) |
+
+**Streaming chat (`/api/v1/ai/chat`).** The same checks as `ask` run first, and their failures (`AI_DISABLED`, `RATE_LIMITED`, `AI_BUDGET_EXCEEDED`, `VALIDATION_FAILED`, `UNAUTHENTICATED`) are ordinary error envelopes with an ordinary status, before any streaming starts. After that the status is `200` with `Content-Type: text/event-stream` and these events, each `event: <name>` plus one `data:` line of JSON: `sources` once (`{ sources: [{ number, message: Message }] }`, the 6 best matches for the question and the last earlier question), then `token` many times (`{ text }`, pieces of the answer in order, which mark sources as `[n]`), then `done` (`{ citations: number[], truncated: boolean }`, only the `[n]` that point at a provided source, in order). A failure after the stream has started is one final `error` event (`{ code, message }`, e.g. `AI_UPSTREAM_ERROR`) and no `done`. With no matching mail the stream is `sources` (empty), one `token` with a fixed "nothing found" sentence, `done`, and no model call. Tokens used are added to the day's total however the stream ends. Earlier turns are sent to the model as written, so the client holds the conversation; nothing is stored server-side.
 
 **Errors:** `UNAUTHENTICATED` (401), `VALIDATION_FAILED` (400), `NOT_FOUND` (404: unknown thread or message), `METHOD_NOT_ALLOWED` (405), `AI_DISABLED` (403), `RATE_LIMITED` (429), `AI_BUDGET_EXCEEDED` (429), `AI_UPSTREAM_ERROR` (502), `CONFIG_ERROR` (500: no `ANTHROPIC_API_KEY`), `INTERNAL_ERROR` (500).
 

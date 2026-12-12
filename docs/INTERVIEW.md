@@ -7,7 +7,7 @@ MailMind is a mail client that copies your Gmail into your own Postgres through 
 ## Resume bullets
 
 - Built a full-stack AI mail client (Next.js 15, React 19, TypeScript strict, Supabase) that syncs Gmail through OAuth2 and Pub/Sub push, with semantic search over pgvector and citation-grounded Q&A using Claude.
-- Designed a repository-and-fakes architecture behind one API contract: 310 unit tests run offline in about two seconds, and 196 integration tests run the same routes against real Postgres in CI.
+- Designed a repository-and-fakes architecture behind one API contract: 326 unit tests run offline in about two seconds, and 196 integration tests run the same routes against real Postgres in CI.
 - Shipped one-click demo mode: isolated, writable 24-hour sandboxes cloned from a seeded, pre-embedded mailbox in one SQL call, with rate limits and per-visitor AI budgets so a public link cannot run up costs.
 
 ## Questions you should expect
@@ -42,4 +42,4 @@ Stream answers token by token, add multi-select in the list, store embeddings pe
 
 ## Numbers to remember
 
-About 190 sample emails per demo mailbox · 384-dimension embeddings · 310 unit and 196 integration tests · daily token budget 100,000 (15,000 in the demo) · 24-hour demo lifetime · 12 demo sessions an hour.
+About 190 sample emails per demo mailbox · 384-dimension embeddings · 326 unit and 196 integration tests · daily token budget 100,000 (15,000 in the demo) · 24-hour demo lifetime · 12 demo sessions an hour.

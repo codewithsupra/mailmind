@@ -1,6 +1,6 @@
 import type { MessageRow } from '../db/messages';
-import { emailBlock, parseJsonObject, str, SYSTEM_RULES } from './prompts';
-import type { Completion, Reasoner } from './reasoner';
+import { CHAT_RULES, emailBlock, parseJsonObject, str, SYSTEM_RULES } from './prompts';
+import type { Completion, Reasoner, StreamRequest } from './reasoner';
 import { ReasonerError } from './reasoner';
 
 export interface Usage {
@@ -31,6 +31,27 @@ export async function answerQuestion(reasoner: Reasoner, usage: Usage, question:
   const cited = Array.isArray(json.citations) ? json.citations : [];
   const citations = [...new Set(cited.filter((n): n is number => Number.isInteger(n) && n >= 1 && n <= sources.length))].sort((a, b) => a - b);
   return { answer, citations };
+}
+
+export interface ChatTurn {
+  role: 'user' | 'assistant';
+  content: string;
+}
+
+/** The streaming chat request: earlier turns as they were, then the retrieved emails and the new question. */
+export function chatRequest(history: ChatTurn[], question: string, sources: MessageRow[]): StreamRequest {
+  const block = sources.map((s, i) => emailBlock(s, i + 1)).join('\n\n');
+  return {
+    system: CHAT_RULES,
+    messages: [...history, { role: 'user', content: `${block}\n\nQuestion: ${question}` }],
+    maxTokens: 700,
+  };
+}
+
+/** The distinct, valid [n] source markers in an answer, in order. Anything the model invents is dropped. */
+export function citedNumbers(text: string, sourceCount: number): number[] {
+  const found = [...text.matchAll(/\[(\d{1,2})\]/g)].map((m) => Number(m[1]));
+  return [...new Set(found.filter((n) => n >= 1 && n <= sourceCount))].sort((a, b) => a - b);
 }
 
 export interface ThreadSummary {

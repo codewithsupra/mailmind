@@ -80,6 +80,27 @@ export function toRoute(handler: Handler, options: RouteOptions): RouteFn {
       const response: HttpResponse = await handler(req);
       if (response.background) keepAlive(response.background);
       const responseHeaders = { ...cors, ...response.headers };
+      if (response.stream) {
+        const iterator = response.stream[Symbol.asyncIterator]();
+        const encoder = new TextEncoder();
+        const body = new ReadableStream<Uint8Array>({
+          async pull(controller) {
+            try {
+              const next = await iterator.next();
+              if (next.done) controller.close();
+              else controller.enqueue(encoder.encode(next.value));
+            } catch (err) {
+              log('stream failed', err instanceof Error ? err.message : err);
+              controller.close();
+            }
+          },
+          // The reader went away (tab closed, Stop pressed): let the producer finish its bookkeeping.
+          async cancel() {
+            await iterator.return?.();
+          },
+        });
+        return new Response(body, { status: response.status, headers: { 'Cache-Control': 'no-cache, no-transform', ...responseHeaders } });
+      }
       if (response.bytes) return new Response(Buffer.from(response.bytes), { status: response.status, headers: responseHeaders });
       if (response.body === undefined) return new Response(null, { status: response.status, headers: responseHeaders });
       return jsonResponse(response.status, response.body, responseHeaders);

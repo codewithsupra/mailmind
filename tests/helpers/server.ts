@@ -21,6 +21,7 @@ import * as attachmentDownload from '../../app/api/v1/messages/[id]/attachments/
 import * as settingsRoute from '../../app/api/v1/settings/route';
 import * as searchRoute from '../../app/api/v1/search/route';
 import * as relatedRoute from '../../app/api/v1/messages/[id]/related/route';
+import * as aiChat from '../../app/api/v1/ai/chat/route';
 import * as ai0 from '../../app/api/v1/ai/ask/route';
 import * as ai1 from '../../app/api/v1/ai/triage/route';
 import * as ai2 from '../../app/api/v1/ai/digest/route';
@@ -63,6 +64,7 @@ const ROUTES: Route[] = [
   { pattern: /^\/api\/v1\/search$/, params: [], module: searchRoute },
   { pattern: /^\/api\/v1\/messages\/([^/]+)\/related$/, params: ['id'], module: relatedRoute },
   { pattern: /^\/api\/v1\/ai\/ask$/, params: [], module: ai0 },
+  { pattern: /^\/api\/v1\/ai\/chat$/, params: [], module: aiChat },
   { pattern: /^\/api\/v1\/ai\/triage$/, params: [], module: ai1 },
   { pattern: /^\/api\/v1\/ai\/digest$/, params: [], module: ai2 },
   { pattern: /^\/api\/v1\/threads\/([^/]+)\/summary$/, params: ['threadId'], module: ai3 },

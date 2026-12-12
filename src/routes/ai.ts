@@ -1,7 +1,8 @@
 import type { App } from '../app';
-import { answerQuestion, digest, draftReply, summarizeThread, triage, type Usage } from '../ai/features';
+import { answerQuestion, chatRequest, citedNumbers, digest, draftReply, summarizeThread, triage, type ChatTurn, type Usage } from '../ai/features';
 import { isDemoUser } from '../demo/mailbox';
-import { ApiError } from '../http/envelope';
+import { ApiError, toApiError } from '../http/envelope';
+import { SSE_HEADERS, sseEvent } from '../http/sse';
 import { rowToApi } from '../http/message';
 import { queryValue, type Handler, type HttpRequest } from '../http/types';
 import { withAuth } from '../middleware/auth';
@@ -17,19 +18,29 @@ export const DEFAULT_DEMO_TOKEN_BUDGET = 15_000;
 const budget = (demo: boolean): number =>
   demo ? Number(process.env.AI_DEMO_TOKEN_BUDGET) || DEFAULT_DEMO_TOKEN_BUDGET : Number(process.env.AI_DAILY_TOKEN_BUDGET) || DEFAULT_DAILY_TOKEN_BUDGET;
 
-/** Gate (opt-in, per-minute limit, daily token budget) around a model call; the tokens it used are recorded after. */
-async function runAi<T>(app: App, userId: string, work: (usage: Usage) => Promise<T>): Promise<T> {
+/** The checks every model call passes before it starts: opt-in, per-minute limit, daily token budget. */
+async function gate(app: App, userId: string): Promise<void> {
   const user = await requireAi(app, userId, 'ai', AI_CALLS_PER_MINUTE);
   const demo = isDemoUser(user);
   const used = await app.limits.tokensUsedToday(userId);
   if (used >= budget(demo)) {
     throw new ApiError('AI_BUDGET_EXCEEDED', demo ? 'The demo AI limit has been reached. Sign in with Google to use your own mailbox.' : 'The daily AI limit has been reached. It resets tomorrow.', { usedTokens: used, dailyTokens: budget(demo) });
   }
+}
+
+/** Adds the tokens a call used to the user's daily total; a failure to record is logged, never thrown. */
+async function record(app: App, userId: string, usage: Usage): Promise<void> {
+  if (usage.tokens > 0) await app.limits.addTokens(userId, usage.tokens).catch((err: unknown) => app.log('ai usage not recorded', err instanceof Error ? err.message : err));
+}
+
+/** Gate around a model call; the tokens it used are recorded after. */
+async function runAi<T>(app: App, userId: string, work: (usage: Usage) => Promise<T>): Promise<T> {
+  await gate(app, userId);
   const usage: Usage = { tokens: 0 };
   try {
     return await work(usage);
   } finally {
-    if (usage.tokens > 0) await app.limits.addTokens(userId, usage.tokens).catch((err: unknown) => app.log('ai usage not recorded', err instanceof Error ? err.message : err));
+    await record(app, userId, usage);
   }
 }
 
@@ -103,4 +114,83 @@ export function digestHandler(getApp: () => App): Handler {
     const topics = await digest(app.reasoner, usage, rows);
     return { topics };
   });
+}
+
+const MAX_HISTORY_TURNS = 10;
+const MAX_TURN_CHARS = 4000;
+
+/** Validates the earlier turns of a chat: alternating roles, starting with the user and ending with the assistant. */
+function parseHistory(value: unknown): ChatTurn[] {
+  if (value === undefined) return [];
+  const bad = (message: string): ApiError => invalid('history', message);
+  if (!Array.isArray(value) || value.length > MAX_HISTORY_TURNS) throw bad(`must be an array of at most ${MAX_HISTORY_TURNS} turns`);
+  const turns = value.map((v): ChatTurn => {
+    const o = (v ?? {}) as Record<string, unknown>;
+    if ((o.role !== 'user' && o.role !== 'assistant') || typeof o.content !== 'string' || o.content.trim() === '' || o.content.length > MAX_TURN_CHARS) {
+      throw bad(`each turn needs a role (user or assistant) and content of 1 to ${MAX_TURN_CHARS} characters`);
+    }
+    return { role: o.role, content: o.content };
+  });
+  turns.forEach((turn, i) => {
+    if (turn.role !== (i % 2 === 0 ? 'user' : 'assistant')) throw bad('turns must alternate, starting with the user and ending with the assistant');
+  });
+  if (turns.length % 2 === 1) throw bad('turns must alternate, starting with the user and ending with the assistant');
+  return turns;
+}
+
+/**
+ * POST /api/v1/ai/chat { question, history? }: the answer to a question about the user's mail, streamed as server-sent
+ * events. `sources` (the retrieved emails) first, then `token` events with pieces of the answer, then `done` with the
+ * citation numbers that point at real sources. Failures before the stream starts are ordinary error responses; a
+ * failure part-way is an `error` event.
+ */
+export function chatHandler(getApp: () => App): Handler {
+  return withAuth(
+    () => getApp().config.jwtSecret,
+    async (req, { userId }) => {
+      const app = getApp();
+      const body = bodyOf(req);
+      const question = body.question;
+      if (typeof question !== 'string' || question.trim() === '' || question.length > 500) throw invalid('question', 'is required, 1 to 500 characters');
+      const q = question.trim();
+      const history = parseHistory(body.history);
+      await gate(app, userId);
+
+      const lastAsked = [...history].reverse().find((t) => t.role === 'user')?.content ?? '';
+      const retrievalQuery = `${lastAsked.slice(0, 200)}\n${q}`.trim().slice(0, 500);
+      const [embedding] = await app.embedder.embed([retrievalQuery]);
+      const hits = await app.memory.match(userId, embedding, 6);
+      const rows = (await Promise.all(hits.map((h) => app.messages.getMessageRow(userId, h.gmailId)))).flatMap((r) => (r ? [r] : []));
+
+      async function* events(): AsyncGenerator<string> {
+        const usage: Usage = { tokens: 0 };
+        try {
+          yield sseEvent('sources', { sources: rows.map((r, i) => ({ number: i + 1, message: rowToApi(r) })) });
+          if (rows.length === 0) {
+            const none = 'I could not find anything in your mail about that.';
+            yield sseEvent('token', { text: none });
+            yield sseEvent('done', { citations: [], truncated: false });
+            return;
+          }
+          let answer = '';
+          for await (const part of app.reasoner.stream(chatRequest(history, q, rows))) {
+            if (part.type === 'text') {
+              answer += part.text;
+              yield sseEvent('token', { text: part.text });
+            } else {
+              usage.tokens += part.tokens;
+              yield sseEvent('done', { citations: citedNumbers(answer, rows.length), truncated: part.truncated });
+            }
+          }
+        } catch (err) {
+          const e = toApiError(err, app.log);
+          yield sseEvent('error', { code: e.code, message: e.message });
+        } finally {
+          await record(app, userId, usage);
+        }
+      }
+      return { status: 200, headers: { ...SSE_HEADERS }, stream: events() };
+    },
+    () => getApp().now(),
+  );
 }

@@ -188,3 +188,9 @@ kbd { font-size: 11px; padding: 0 5px; border: 1px solid var(--border-strong); b
   .compose-form textarea { min-height: 120px; }
 }
 @media (prefers-reduced-motion: reduce) { .skeleton { animation: none; } * { transition: none !important; } }
+
+.cite{display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;margin:0 2px;padding:0 4px;font-size:11px;border-radius:9px;border:1px solid var(--accent, #3b82f6);background:transparent;color:inherit;cursor:pointer;vertical-align:baseline}
+.cite:hover,.cite:focus-visible{background:var(--accent, #3b82f6);color:#fff}
+.caret{display:inline-block;width:7px;height:1em;margin-left:2px;vertical-align:text-bottom;background:currentColor;animation:blink 1s steps(2,start) infinite}
+@keyframes blink{to{visibility:hidden}}
+@media (prefers-reduced-motion:reduce){.caret{animation:none}}
