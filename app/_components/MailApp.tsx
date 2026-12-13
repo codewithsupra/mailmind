@@ -191,9 +191,10 @@ function Mail() {
 
   const check = useCallback(
     (m: Message, shift: boolean) => {
+      const anchorId = anchor.current; // read now: the updater below runs after anchor moves
       setChecked((prev) => {
         const next = new Set(prev);
-        const from = anchor.current ? messages.findIndex((x) => x.id === anchor.current) : -1;
+        const from = anchorId ? messages.findIndex((x) => x.id === anchorId) : -1;
         const to = messages.findIndex((x) => x.id === m.id);
         if (shift && from >= 0 && to >= 0) {
           const [a, b] = from < to ? [from, to] : [to, from];
