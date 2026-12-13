@@ -4,11 +4,11 @@
 
 **[Try the live demo](https://mailmind-iota.vercel.app)** (no sign-in: one click gives you a private sample mailbox that nothing can leave and that deletes itself after 24 hours)
 
-![Reading a thread in MailMind](docs/screenshots/thread.png)
+![Walkthrough: open a thread, search by meaning, digest](docs/screenshots/walkthrough.gif)
 
-| Search by meaning | Landing |
-|---|---|
-| ![Semantic search](docs/screenshots/search.png) | ![Landing page](docs/screenshots/landing.png) |
+| Reading a thread | Search by meaning | Landing |
+|---|---|---|
+| ![Thread](docs/screenshots/thread.png) | ![Semantic search](docs/screenshots/search.png) | ![Landing page](docs/screenshots/landing.png) |
 
 Searching "when is my flight to Portugal" finds the flight confirmation, the visa appointment and the Lisbon trip thread. None of them contains those words in that order. That is vector search running inside Postgres.
 
