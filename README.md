@@ -83,7 +83,7 @@ sequenceDiagram
 | Postgres does the vector search (pgvector, HNSW) | One datastore, no sync problem between mail and index, and deleting a message deletes its vectors. |
 | Embeddings run in a Supabase Edge Function (gte-small) | No embedding API key and no mail leaving the project to be searched. |
 | Gmail behind a provider interface | The sync, send and AI code never import Google types. Adding another provider is one new class. |
-| Repository interfaces with fakes | 326 unit tests run in about two seconds with no network, and the integration suite runs the same routes on real Postgres. |
+| Repository interfaces with fakes | 329 unit tests run in about two seconds with no network, and the integration suite runs the same routes on real Postgres. |
 | Push, never poll | Gmail Pub/Sub for changes. The only scheduled Gmail calls are one daily job. |
 | Service-role key plus `user_id` on every query | Row-level security is bypassed by the key, so tenancy is enforced in the data layer and tested for isolation. |
 | OAuth tokens encrypted at rest | AES-256-GCM with the account id bound in as additional authenticated data, so a token cannot be moved to another account. |
@@ -135,9 +135,10 @@ npm run typecheck && npm run lint
 eval "$(npm run -s stack:up)"   # local Postgres + pgvector + PostgREST in Docker
 npm test                        # unit (fakes) then integration (real Postgres, Gmail faked)
 npm run stack:down
+npm run test:e2e                  # 6 browser tests of the real UI through the demo (needs Playwright's Chromium)
 ```
 
-326 unit tests and 196 integration tests. Supabase is never mocked in the integration suite; only Gmail and Claude are. The suite fails, rather than skips, when the database is missing or differs from the contract.
+329 unit tests and 196 integration tests. Supabase is never mocked in the integration suite; only Gmail and Claude are. The suite fails, rather than skips, when the database is missing or differs from the contract.
 
 ## Project layout
 
@@ -158,7 +159,9 @@ More on the thinking behind it: [`docs/INTERVIEW.md`](docs/INTERVIEW.md).
 
 ## Status
 
-Built: sync, send, drafts, labels, attachments, search, AI features, the web app and demo mode. Not built: multi-select actions in the list, and a second mail provider.
+Built: sync, send, drafts, labels, attachments, search, AI features, the web app and demo mode. Observability: every response has an `X-Request-Id`, each request writes one JSON log line, and setting `SENTRY_DSN` reports unexpected failures to Sentry (nothing is sent without it).
+
+Not built: multi-select actions in the list, and a second mail provider.
 
 ## License
 

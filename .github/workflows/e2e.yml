@@ -1,0 +1,27 @@
+name: E2E (live demo)
+
+# Drives the real UI in a browser through the demo mailbox. Manual only: it uses live demo sessions
+# (limited to 12 an hour) and the deployed site, so it must not run on every push.
+on:
+  workflow_dispatch:
+    inputs:
+      base_url:
+        description: Site to test
+        default: https://mailmind-iota.vercel.app
+
+jobs:
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e
+        env:
+          E2E_BASE_URL: ${{ inputs.base_url }}
+          CI: true

@@ -181,7 +181,7 @@ Vercel cron hits `/api/cron/renew-watch` daily at 06:00 UTC, protected by `CRON_
 12. Cron protected by a secret.
 13. Minimal Gmail scope for the features needed (`gmail.modify`).
 
-**Honest gaps:** JWT in localStorage; no refresh-token rotation for the app's own session; no audit log; no automated browser end-to-end tests; embeddings and email text are stored unencrypted in the DB (only tokens are encrypted), protected by Supabase access controls.
+**Honest gaps:** JWT in localStorage; no refresh-token rotation for the app's own session; no audit log;  embeddings and email text are stored unencrypted in the DB (only tokens are encrypted), protected by Supabase access controls.
 
 ---
 
@@ -191,7 +191,8 @@ Vercel cron hits `/api/cron/renew-watch` daily at 06:00 UTC, protected by `CRON_
 - **Integration (196):** the same routes against a real Postgres + pgvector + PostgREST in Docker. Supabase is never mocked here; only Gmail and Claude are faked. Fails (never skips) if the schema differs from the contract.
 - **CI (GitHub Actions):** typecheck, lint (no `any`), unit, integration, build on every push.
 - **Why fakes plus a real DB:** fakes make logic tests fast; the real DB catches SQL, index and RPC mistakes that fakes cannot.
-- **What isn't tested:** real Gmail and real Claude calls in CI (cost, secrets); I verified those manually. No browser E2E.
+- **Browser E2E (6, Playwright):** drive the real UI through the demo mailbox (landing, open a thread, keyboard shortcuts, semantic search, compose stays in the sandbox, phone layout). Run manually or from a manual GitHub workflow, because they use live demo sessions (12/hour limit).
+- **What isn't tested:** real Gmail and real Claude calls in CI (cost, secrets); I verified those manually.
 
 ---
 
@@ -203,7 +204,7 @@ Next.js App Router, React 19, client-side app (the data is per-user and authenti
 
 ## 13. Deployment and operations
 
-Vercel (Hobby) for Next.js and functions, Supabase (free) for DB/Storage/Edge Function, GitHub Actions for CI. Env vars set in Vercel. Daily cron. Logs via Vercel. **Not built:** Sentry/structured logging and metrics, so debugging relies on Vercel logs.
+Vercel (Hobby) for Next.js and functions, Supabase (free) for DB/Storage/Edge Function, GitHub Actions for CI. Env vars set in Vercel. Daily cron. Logs via Vercel. **Observability:** every response carries an `X-Request-Id`; each request writes one JSON log line (method, path, status, ms, error code) that you can search by request id in Vercel logs; if `SENTRY_DSN` is set, unexpected failures (internal, config, AI-upstream, Gmail-upstream) go to Sentry with the request id and no bodies/IPs. **Not built:** metrics dashboards.
 
 ---
 
@@ -226,7 +227,7 @@ Vercel (Hobby) for Next.js and functions, Supabase (free) for DB/Storage/Edge Fu
 - One provider (Gmail); the interface is designed for more.
 - Multi-select actions in the list are not built.
 - Search quality depends on a small embedding model.
-- No end-to-end browser tests, no Sentry.
+- No Sentry account configured yet (the code is in, the DSN is not).
 
 Say these before they ask. It shows judgement.
 
@@ -332,7 +333,7 @@ Contract-first plus fakes lets you move fast without breaking things; security i
 
 ## 18. Numbers cheat sheet
 
-326 unit tests · 196 integration tests · 384-d embeddings · chunk 1,200 chars, 150 overlap, max 6 per email · initial sync 50 messages · stale threshold 60 s · cron daily 06:00 UTC · watch expires every 7 days (renewed when under 24 h) · AI limits 30/min search, 10/min model calls · daily tokens 100,000 (demo 15,000) · demo: 24 h lifetime, 12 sessions/hour, about 190 sample emails · attachments up to 25 MB · up to 10 chat turns of history · 6 source emails per answer.
+329 unit tests · 196 integration tests · 6 browser tests · 384-d embeddings · chunk 1,200 chars, 150 overlap, max 6 per email · initial sync 50 messages · stale threshold 60 s · cron daily 06:00 UTC · watch expires every 7 days (renewed when under 24 h) · AI limits 30/min search, 10/min model calls · daily tokens 100,000 (demo 15,000) · demo: 24 h lifetime, 12 sessions/hour, about 190 sample emails · attachments up to 25 MB · up to 10 chat turns of history · 6 source emails per answer.
 
 ---
 

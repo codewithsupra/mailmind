@@ -1,3 +1,4 @@
+import { reportError, shouldReport, writeAccessLog } from '../observability';
 import { waitUntil } from '@vercel/functions';
 import { getApp, type App } from '../app';
 import { ApiError, toApiError } from './envelope';
@@ -51,6 +52,13 @@ export function toRoute(handler: Handler, options: RouteOptions): RouteFn {
   const keepAlive = options.waitUntil ?? waitUntil;
 
   return async (request, context) => {
+    const startedAt = Date.now();
+    const requestId = crypto.randomUUID();
+    const finish = (response: Response, code?: string): Response => {
+      response.headers.set('X-Request-Id', requestId);
+      writeAccessLog({ requestId, method: request.method, path: new URL(request.url).pathname, status: response.status, ms: Date.now() - startedAt, code });
+      return response;
+    };
     const cors: Record<string, string> = {};
     const origin = options.corsOrigin?.();
     if (origin) {
@@ -61,7 +69,7 @@ export function toRoute(handler: Handler, options: RouteOptions): RouteFn {
     }
     try {
       const method = request.method.toUpperCase();
-      if (method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
+      if (method === 'OPTIONS') return finish(new Response(null, { status: 204, headers: cors }));
       if (!options.methods.includes(method)) {
         throw Object.assign(new ApiError('METHOD_NOT_ALLOWED', `Use ${options.methods.join(' or ')} for this route.`), {
           allow: options.methods.join(', '),
@@ -99,15 +107,16 @@ export function toRoute(handler: Handler, options: RouteOptions): RouteFn {
             await iterator.return?.();
           },
         });
-        return new Response(body, { status: response.status, headers: { 'Cache-Control': 'no-cache, no-transform', ...responseHeaders } });
+        return finish(new Response(body, { status: response.status, headers: { 'Cache-Control': 'no-cache, no-transform', ...responseHeaders } }));
       }
-      if (response.bytes) return new Response(Buffer.from(response.bytes), { status: response.status, headers: responseHeaders });
-      if (response.body === undefined) return new Response(null, { status: response.status, headers: responseHeaders });
-      return jsonResponse(response.status, response.body, responseHeaders);
+      if (response.bytes) return finish(new Response(Buffer.from(response.bytes), { status: response.status, headers: responseHeaders }));
+      if (response.body === undefined) return finish(new Response(null, { status: response.status, headers: responseHeaders }));
+      return finish(jsonResponse(response.status, response.body, responseHeaders));
     } catch (err) {
       const apiError = toApiError(err, log);
       const allow = (err as { allow?: string }).allow;
-      return jsonResponse(apiError.status, apiError.toEnvelope(), allow ? { ...cors, Allow: allow } : cors);
+      if (shouldReport(apiError.code)) reportError(err, { requestId, route: new URL(request.url).pathname, code: apiError.code });
+      return finish(jsonResponse(apiError.status, apiError.toEnvelope(), allow ? { ...cors, Allow: allow } : cors), apiError.code);
     }
   };
 }

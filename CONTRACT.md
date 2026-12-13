@@ -528,4 +528,5 @@ These match `.env.example`; `.env` is local and git-ignored.
 | `JWT_SECRET` | Signs the Bearer JWT and the OAuth `state` JWT (A1) |
 | `ENCRYPTION_KEY` | Encrypts access and refresh tokens at rest (A5); base64 of exactly 32 random bytes (e.g. `openssl rand -base64 32`) |
 | `FRONTEND_URL` | Post-login redirect target (local: `http://localhost:3001`) |
+| `SENTRY_DSN` | Optional. When set, unexpected failures (`INTERNAL_ERROR`, `CONFIG_ERROR`, `AI_UPSTREAM_ERROR`, `GMAIL_UPSTREAM_ERROR`) are reported to Sentry with the request id; no bodies, headers or IP addresses are sent. Every response carries an `X-Request-Id` header, and each request writes one JSON log line (method, path, status, duration, error code) with the same id |
 | `CRON_SECRET` | Bearer secret that authorizes the daily watch renewal job (§4.7); set it in Vercel so Vercel Cron sends it |
