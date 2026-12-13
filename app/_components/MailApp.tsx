@@ -91,6 +91,8 @@ function Mail() {
   const [priorities, setPriorities] = useState<Record<string, { priority: Priority; reason: string }>>({});
   const [compose, setCompose] = useState<ComposeInit | null>(null);
   const [overlay, setOverlay] = useState<null | 'search' | 'ask' | 'digest' | 'settings'>(null);
+  const [checked, setChecked] = useState<ReadonlySet<string>>(new Set());
+  const anchor = useRef<string | null>(null);
   const [toasts, setToasts] = useState<Toast[]>([]);
   const seq = useRef(0);
   const toastId = useRef(0);
@@ -105,6 +107,8 @@ function Mail() {
 
   const loadFirst = useCallback(async () => {
     const mine = ++seq.current;
+    setChecked(new Set());
+    anchor.current = null;
     setLoading(true);
     setListError(null);
     try {
@@ -185,6 +189,60 @@ function Mail() {
     [folder, loadFirst, refreshLabels, replaceMessage, toast],
   );
 
+  const check = useCallback(
+    (m: Message, shift: boolean) => {
+      setChecked((prev) => {
+        const next = new Set(prev);
+        const from = anchor.current ? messages.findIndex((x) => x.id === anchor.current) : -1;
+        const to = messages.findIndex((x) => x.id === m.id);
+        if (shift && from >= 0 && to >= 0) {
+          const [a, b] = from < to ? [from, to] : [to, from];
+          for (let i = a; i <= b; i++) next.add(messages[i]!.id);
+        } else if (next.has(m.id)) next.delete(m.id);
+        else next.add(m.id);
+        return next;
+      });
+      anchor.current = m.id;
+    },
+    [messages],
+  );
+
+  const bulk = useCallback(
+    async (kind: 'read' | 'unread' | 'star' | 'archive' | 'trash') => {
+      const targets = messages.filter((m) => checked.has(m.id));
+      if (targets.length === 0) return;
+      const ids = targets.map((m) => m.id);
+      const failed = new Set<string>();
+      try {
+        if (kind === 'read' || kind === 'unread') {
+          for (let i = 0; i < ids.length; i += 100) {
+            const res = await api<{ results: Array<{ id: string; ok: boolean }> }>('POST', `/messages/${kind}`, { ids: ids.slice(i, i + 100) });
+            res.results.filter((r) => !r.ok).forEach((r) => failed.add(r.id));
+          }
+        } else {
+          const patch: Patch = kind === 'star' ? { starred: !targets.every((m) => m.labelIds.includes('STARRED')) } : kind === 'archive' ? { archived: true } : { trashed: true };
+          const settled = await Promise.allSettled(targets.map((m) => api('PATCH', `/messages/${encodeURIComponent(m.id)}`, patch)));
+          settled.forEach((r, i) => r.status === 'rejected' && failed.add(ids[i]!));
+        }
+      } catch (err) {
+        toast(friendlyError(err), true);
+        return;
+      }
+      const done = ids.filter((id) => !failed.has(id));
+      if (failed.size) toast(`${failed.size} of ${ids.length} could not be updated`, true);
+      else toast(`${done.length} ${done.length === 1 ? 'message' : 'messages'} updated`);
+      setChecked(new Set(failed));
+      if (done.length) {
+        if (kind === 'archive' || kind === 'trash') {
+          setMessages((l) => l.filter((x) => !done.includes(x.id)));
+          setSelected((s) => (s && done.includes(s.id) ? null : s));
+        } else void loadFirst();
+        refreshLabels();
+      }
+    },
+    [messages, checked, toast, loadFirst, refreshLabels],
+  );
+
   const open = useCallback(
     (m: Message) => {
       setSelected(m);
@@ -263,7 +321,7 @@ function Mail() {
           document.querySelector(`[data-id="${CSS.escape(m.id)}"]`)?.scrollIntoView({ block: 'nearest' });
         }
       };
-      if (['j', 'k', 'c', '/', 'r', 'e', '#', 'u'].includes(e.key)) e.preventDefault(); // never type the shortcut into a field it opens
+      if (['j', 'k', 'c', '/', 'r', 'e', '#', 'u', 'x'].includes(e.key)) e.preventDefault(); // never type the shortcut into a field it opens
       if (e.key === 'j') go(index + 1);
       else if (e.key === 'k') go(Math.max(index - 1, 0));
       else if (e.key === 'c') setCompose({});
@@ -272,11 +330,13 @@ function Mail() {
       else if (selected && e.key === 'e') void act(selected, { archived: true });
       else if (selected && e.key === '#') void act(selected, { trashed: true });
       else if (selected && e.key === 'u') void act(selected, { read: false });
+      else if (e.key === 'Escape' && checked.size > 0) setChecked(new Set());
+      else if (selected && e.key === 'x') check(selected, false);
       else if (selected && e.key === 'Escape') setSelected(null);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [messages, selected, overlay, compose, open, reply, act]);
+  }, [messages, selected, overlay, compose, checked, check, open, reply, act]);
 
   const countOf = (id: string): number | null => {
     const l = labels.find((x) => x.id === id);
@@ -320,14 +380,26 @@ function Mail() {
         </div>
       </nav>
 
-      <section className="pane glass list-pane" aria-label={`${title} messages`}>
+      <section className={`pane glass list-pane${checked.size > 0 ? ' selecting' : ''}`} aria-label={`${title} messages`}>
         <div className="pane-head" style={{ justifyContent: 'space-between' }}>
+          {checked.size > 0 ? (
+            <div className="bulk-bar" role="toolbar" aria-label="Bulk actions">
+              <strong aria-live="polite">{checked.size} selected</strong>
+              <button className="chip" onClick={() => void bulk('read')}>Mark read</button>
+              <button className="chip" onClick={() => void bulk('unread')}>Mark unread</button>
+              <button className="chip" onClick={() => void bulk('star')}>★ Star</button>
+              <button className="chip" onClick={() => void bulk('archive')}>Archive</button>
+              <button className="chip" onClick={() => void bulk('trash')}>Trash</button>
+              <button className="chip" onClick={() => setChecked(new Set())} aria-label="Clear selection">✕</button>
+            </div>
+          ) : (<>
           <strong>{title}</strong>
           <div style={{ display: 'flex', gap: 6 }}>
             <button className="chip" aria-pressed={unreadOnly} onClick={() => setUnreadOnly((v) => !v)}>Unread</button>
             <button className="chip" onClick={() => (aiEnabled ? void triage() : setOverlay('settings'))} title="Rank unread mail by how much attention it needs">✦ Prioritize</button>
             <button className="chip" onClick={() => void loadFirst()} aria-label="Refresh">↻</button>
           </div>
+          </>)}
         </div>
         <div className="pane-body">
           <MessageList
@@ -338,8 +410,10 @@ function Mail() {
             hasMore={cursor !== null}
             error={listError}
             priorities={priorities}
+            checked={checked}
             emptyText={unreadOnly ? "You're all caught up." : (EMPTY[folder] ?? 'No messages with this label.')}
             onOpen={open}
+            onCheck={check}
             onMore={() => void loadMore()}
             onRetry={() => void loadFirst()}
           />

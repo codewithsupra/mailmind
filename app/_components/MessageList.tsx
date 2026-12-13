@@ -12,13 +12,15 @@ interface Props {
   hasMore: boolean;
   error: string | null;
   priorities: Record<string, { priority: Priority; reason: string }>;
+  checked: ReadonlySet<string>;
   emptyText: string;
   onOpen(m: Message): void;
+  onCheck(m: Message, shift: boolean): void;
   onMore(): void;
   onRetry(): void;
 }
 
-export function MessageList({ messages, selectedId, loading, loadingMore, hasMore, error, priorities, emptyText, onOpen, onMore, onRetry }: Props) {
+export function MessageList({ messages, selectedId, loading, loadingMore, hasMore, error, priorities, checked, emptyText, onOpen, onCheck, onMore, onRetry }: Props) {
   const sentinel = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -43,8 +45,16 @@ export function MessageList({ messages, selectedId, loading, loadingMore, hasMor
       {messages.map((m) => {
         const p = priorities[m.id];
         return (
+          <div key={m.id} className={`row-wrap${checked.has(m.id) ? ' checked' : ''}`}>
+          <input
+            type="checkbox"
+            className="row-check"
+            aria-label={`Select message from ${senderName(m.from)}: ${subjectOf(m)}`}
+            checked={checked.has(m.id)}
+            onChange={() => undefined}
+            onClick={(e) => onCheck(m, e.shiftKey)}
+          />
           <button
-            key={m.id}
             role="option"
             aria-selected={m.id === selectedId}
             className={`row${m.isRead ? '' : ' unread'}`}
@@ -66,6 +76,7 @@ export function MessageList({ messages, selectedId, loading, loadingMore, hasMor
               {!m.isRead && <span className="sr-only">Unread</span>}
             </span>
           </button>
+          </div>
         );
       })}
       {loadingMore && <div className="empty" role="status">Loading…</div>}

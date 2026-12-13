@@ -119,7 +119,13 @@ textarea.input { height: auto; padding: 10px 12px; resize: vertical; }
 .row .from, .row .subject { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .row .snippet { color: var(--mute); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .row .when { color: var(--mute); font-size: 12px; flex: none; }
-.row .check { margin-top: 4px; }
+.row-wrap { position: relative; }
+.row-wrap .row-check { position: absolute; left: 10px; top: 12px; z-index: 1; opacity: 0; cursor: pointer; margin: 0; }
+.row-wrap:hover .row-check, .row-wrap .row-check:focus-visible, .row-wrap.checked .row-check, .list-pane.selecting .row-check { opacity: 1; }
+.row-wrap:hover .row .lead > *, .row-wrap.checked .row .lead > *, .list-pane.selecting .row .lead > * { visibility: hidden; }
+.row-wrap.checked .row { background: var(--glass-high); }
+.bulk-bar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; width: 100%; }
+.bulk-bar strong { margin-right: auto; font-size: 13px; }
 .star { color: var(--warning); }
 
 .skeleton { height: 62px; margin: 8px 12px; border-radius: 4px; background: linear-gradient(90deg, var(--glass-low), var(--glass-high), var(--glass-low)); background-size: 200% 100%; animation: shimmer 1.4s infinite; }

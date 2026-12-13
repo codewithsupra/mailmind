@@ -90,3 +90,19 @@ test('signing out clears the session and shows the landing page again', async ({
   await page.reload();
   await expect(page.getByRole('button', { name: /demo/i }).first()).toBeVisible();
 });
+
+// Last on purpose: archiving removes mail the other tests look for.
+test('multi-select: tick two messages, shift-click extends, bulk archive removes them', async ({ page }) => {
+  await open(page);
+  const rows = page.getByRole('listbox', { name: 'Messages' }).getByRole('option');
+  const boxes = page.getByRole('checkbox', { name: /^Select message/ });
+  const before = await rows.count();
+  await boxes.nth(0).click({ force: true });
+  await expect(page.getByText('1 selected')).toBeVisible();
+  await boxes.nth(2).click({ force: true, modifiers: ['Shift'] });
+  await expect(page.getByText('3 selected')).toBeVisible();
+  await page.getByRole('button', { name: 'Archive' }).click();
+  await expect(page.getByText('3 messages updated')).toBeVisible();
+  await expect(page.getByText('selected')).toHaveCount(0);
+  expect(await rows.count()).toBe(before - 3);
+});
