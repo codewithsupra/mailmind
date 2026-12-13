@@ -148,6 +148,11 @@ describe('POST /api/v1/demo/session', () => {
     expect(claims.sub).toBe('demo-user-1');
     expect(claims.exp - claims.iat).toBe(24 * 60 * 60); // the token dies with the account
     expect(h.demo.created).toEqual(['demo-user-1']);
+    // The same token also arrives as an HttpOnly cookie that lasts as long as the account.
+    const cookie = String(([] as string[]).concat(res.headers['set-cookie'] as unknown as string[])[0]);
+    expect(cookie).toContain(`mailmind_session=${res.body.token}`);
+    expect(cookie).toContain('HttpOnly');
+    expect(cookie).toContain('Max-Age=86400');
   });
 
   it('reports DEMO_UNAVAILABLE when the template mailbox was never seeded', async () => {

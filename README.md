@@ -25,7 +25,7 @@ Searching "when is my flight to Portugal" finds the flight confirmation, the vis
 
 ```mermaid
 flowchart LR
-  B[Browser<br/>Next.js, React 19] -->|JWT Bearer| R[Route handlers<br/>app/api/v1/*]
+  B[Browser<br/>Next.js, React 19] -->|HttpOnly session cookie| R[Route handlers<br/>app/api/v1/*]
   R --> H[Framework-agnostic handlers<br/>src/routes, src/http]
   H --> S[(Supabase Postgres<br/>messages, pgvector,<br/>limits, users)]
   H --> G[Gmail API<br/>googleapis OAuth2 client]
@@ -83,7 +83,7 @@ sequenceDiagram
 | Postgres does the vector search (pgvector, HNSW) | One datastore, no sync problem between mail and index, and deleting a message deletes its vectors. |
 | Embeddings run in a Supabase Edge Function (gte-small) | No embedding API key and no mail leaving the project to be searched. |
 | Gmail behind a provider interface | The sync, send and AI code never import Google types. Adding another provider is one new class. |
-| Repository interfaces with fakes | 329 unit tests run in about two seconds with no network, and the integration suite runs the same routes on real Postgres. |
+| Repository interfaces with fakes | 337 unit tests run in about two seconds with no network, and the integration suite runs the same routes on real Postgres. |
 | Push, never poll | Gmail Pub/Sub for changes. The only scheduled Gmail calls are one daily job. |
 | Service-role key plus `user_id` on every query | Row-level security is bypassed by the key, so tenancy is enforced in the data layer and tested for isolation. |
 | OAuth tokens encrypted at rest | AES-256-GCM with the account id bound in as additional authenticated data, so a token cannot be moved to another account. |
@@ -97,6 +97,7 @@ Mail is written by strangers, so MailMind treats it as hostile text:
 - Citations and ids are accepted only if they refer to mail that was actually retrieved. Anything else the model invents is dropped.
 - The model can only **draft**. Nothing is sent, archived or deleted by AI.
 - AI is **off by default**. Turning it on says what is embedded and what is sent to Claude, and turning it off deletes the vectors.
+- The session is an **HttpOnly, SameSite cookie** (scripts can't read it, it's never in a URL), with a CSRF header required on changing requests.
 - Per-user rate limits (30 a minute for search, 10 for model calls) and a daily token budget, stored in Postgres.
 
 ## Demo mode
@@ -138,7 +139,7 @@ npm run stack:down
 npm run test:e2e                  # 6 browser tests of the real UI through the demo (needs Playwright's Chromium)
 ```
 
-329 unit tests and 196 integration tests. Supabase is never mocked in the integration suite; only Gmail and Claude are. The suite fails, rather than skips, when the database is missing or differs from the contract.
+337 unit tests and 196 integration tests. Supabase is never mocked in the integration suite; only Gmail and Claude are. The suite fails, rather than skips, when the database is missing or differs from the contract.
 
 ## Project layout
 

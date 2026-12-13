@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 
-/** One demo session is shared by every test in the file (sessions are rate limited), loaded fresh into each page. */
+/** One demo session is shared by every test in the file (sessions are rate limited); each test gets its own copy of the cookie. */
 let token = '';
 
 test.beforeAll(async ({ request }) => {
@@ -10,15 +10,14 @@ test.beforeAll(async ({ request }) => {
 });
 
 async function open(page: Page): Promise<void> {
-  await page.addInitScript((t) => window.localStorage.setItem('mailmind.token', t), token);
+  const url = new URL(process.env.E2E_BASE_URL ?? 'https://mailmind-iota.vercel.app');
+  await page.context().addCookies([{ name: 'mailmind_session', value: token, url: url.origin, httpOnly: true, sameSite: 'Lax' }]);
   await page.goto('/');
   await expect(page.getByRole('listbox', { name: 'Messages' }).getByRole('option').first()).toBeVisible();
 }
 
 test('landing offers a one-click demo and starts it', async ({ page }) => {
   await page.goto('/');
-  await page.evaluate(() => window.localStorage.clear());
-  await page.reload();
   await page.getByRole('button', { name: /demo/i }).first().click();
   await expect(page.getByText('demo mailbox', { exact: false })).toBeVisible();
   await expect(page.getByRole('listbox', { name: 'Messages' }).getByRole('option').first()).toBeVisible();
@@ -73,4 +72,20 @@ test('stays usable on a phone-sized screen', async ({ page }) => {
   await open(page);
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
   expect(overflow).toBe(false);
+});
+
+test('the session cookie is HttpOnly: page scripts cannot read it, and nothing is kept in localStorage', async ({ page }) => {
+  await open(page);
+  const seen = await page.evaluate(() => ({ cookie: document.cookie, storage: Object.keys(window.localStorage) }));
+  expect(seen.cookie).not.toContain('mailmind_session');
+  expect(seen.storage.filter((k) => /token|session/i.test(k))).toEqual([]);
+});
+
+test('signing out clears the session and shows the landing page again', async ({ page }) => {
+  await open(page);
+  await page.getByRole('button', { name: /Settings/ }).click();
+  await page.getByRole('button', { name: /Sign out/i }).click();
+  await expect(page.getByRole('button', { name: /demo/i }).first()).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole('button', { name: /demo/i }).first()).toBeVisible();
 });

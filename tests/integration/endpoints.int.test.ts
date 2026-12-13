@@ -315,7 +315,7 @@ describe('4.1 GET /api/v1/auth/google (alias of /start)', () => {
 describe('4.2 GET /api/v1/auth/google/callback', () => {
   const callback = (query: Record<string, string>) => request(server).get('/api/v1/auth/google/callback').query(query);
 
-  it('302s to FRONTEND_URL/#token=<jwt> with the token in the fragment, runs a 50-message sync and registers the watch', async () => {
+  it('302s to FRONTEND_URL with the session in an HttpOnly cookie (nothing in the URL), runs a 50-message sync and registers the watch', async () => {
     const identity = newIdentity();
     const h = makeLiveApp(identity);
     setAppForTests(h.app);
@@ -324,11 +324,13 @@ describe('4.2 GET /api/v1/auth/google/callback', () => {
     const res = await callback({ code: 'good-code', state: validState() });
     expectOk(res, 302);
     const location = res.headers.location as string;
-    expect(location.startsWith(`${FRONTEND}/#token=`)).toBe(true);
-    expect(location).not.toContain('?');
-    expect(res.headers['set-cookie']).toBeUndefined();
+    expect(location).toBe(`${FRONTEND}/`);
+    const setCookie = (res.headers['set-cookie'] as unknown as string[] | string);
+    const cookie = Array.isArray(setCookie) ? setCookie[0] : setCookie;
+    expect(cookie).toMatch(/^mailmind_session=[^;]+; HttpOnly; SameSite=Lax; Path=\/; Max-Age=604800/);
+    expect(cookie.includes('; Secure')).toBe(FRONTEND.startsWith('https://'));
 
-    const token = location.slice(`${FRONTEND}/#token=`.length);
+    const token = /^mailmind_session=([^;]+)/.exec(cookie)![1];
     const payload = jwt.verify(token, JWT_SECRET_FOR_TESTS(), { algorithms: ['HS256'] }) as jwt.JwtPayload;
     expect((payload.exp as number) - (payload.iat as number)).toBe(7 * 24 * 3600);
 

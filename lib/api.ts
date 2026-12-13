@@ -2,7 +2,11 @@
 
 import { drainSse, type SseEvent } from './sse';
 
-const TOKEN_KEY = 'mailmind.token';
+/** The session lives in an HttpOnly cookie the browser sends by itself; scripts here can never read it. */
+const CSRF = { 'X-Requested-With': 'mailmind' };
+
+/** Fired when the server says the session is gone, so the app can show the landing page. */
+export const SIGNED_OUT_EVENT = 'mailmind:signed-out';
 
 export class ApiClientError extends Error {
   constructor(
@@ -15,36 +19,27 @@ export class ApiClientError extends Error {
   }
 }
 
-export function getToken(): string | null {
-  return typeof window === 'undefined' ? null : window.localStorage.getItem(TOKEN_KEY);
-}
-
-export function setToken(token: string): void {
-  window.localStorage.setItem(TOKEN_KEY, token);
-}
-
-export function clearToken(): void {
-  window.localStorage.removeItem(TOKEN_KEY);
-}
-
-/** Reads `#token=` from the address bar, stores it and removes it from the URL. Returns whether a token is stored. */
-export function captureTokenFromUrl(): boolean {
-  const match = /(?:^#|&)token=([^&]+)/.exec(window.location.hash);
-  if (match) {
-    setToken(decodeURIComponent(match[1]));
-    window.history.replaceState(null, '', window.location.pathname + window.location.search);
+/** Whether a valid session cookie exists, asked of the server (the cookie itself is invisible to scripts). */
+export async function hasSession(): Promise<boolean> {
+  try {
+    return (await fetch('/api/v1/settings', { headers: CSRF })).ok;
+  } catch {
+    return false;
   }
-  return getToken() !== null;
 }
 
-/** Starts a demo session (no sign-in): the server makes a throwaway mailbox and returns a token for it. */
+/** Ends the session: the server clears the cookie. */
+export async function signOut(): Promise<void> {
+  await fetch('/api/v1/auth/logout', { method: 'POST', headers: CSRF }).catch(() => undefined);
+}
+
+/** Starts a demo session (no sign-in): the server makes a throwaway mailbox and sets the session cookie. */
 export async function startDemo(): Promise<void> {
-  const res = await fetch('/api/v1/demo/session', { method: 'POST' });
+  const res = await fetch('/api/v1/demo/session', { method: 'POST', headers: CSRF });
   if (!res.ok) {
     const parsed = (await res.json().catch(() => null)) as { error?: { code: string; message: string } } | null;
     throw new ApiClientError(parsed?.error?.code ?? 'INTERNAL_ERROR', parsed?.error?.message ?? 'The demo could not be started.', res.status);
   }
-  setToken(((await res.json()) as { token: string }).token);
 }
 
 export function signInUrl(): string {
@@ -63,15 +58,14 @@ function url(path: string, query?: Query): string {
 async function raw(method: string, path: string, body?: unknown, query?: Query): Promise<Response> {
   const res = await fetch(url(path, query), {
     method,
-    headers: { Authorization: `Bearer ${getToken() ?? ''}`, ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}) },
+    headers: { ...CSRF, ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}) },
     body: body !== undefined ? JSON.stringify(body) : undefined,
   });
   if (!res.ok) {
     const parsed = (await res.json().catch(() => null)) as { error?: { code: string; message: string; details?: Record<string, unknown> } } | null;
     const err = new ApiClientError(parsed?.error?.code ?? 'INTERNAL_ERROR', parsed?.error?.message ?? 'Something went wrong.', res.status, parsed?.error?.details);
     if (err.code === 'UNAUTHENTICATED' || err.code === 'GMAIL_TOKEN_REVOKED') {
-      clearToken();
-      window.location.reload();
+      window.dispatchEvent(new Event(SIGNED_OUT_EVENT));
     }
     throw err;
   }
@@ -87,7 +81,7 @@ export async function api<T>(method: string, path: string, body?: unknown, query
 export async function streamPost(path: string, body: unknown, onEvent: (e: SseEvent) => void, signal?: AbortSignal): Promise<void> {
   const res = await fetch(url(path), {
     method: 'POST',
-    headers: { Authorization: `Bearer ${getToken() ?? ''}`, 'Content-Type': 'application/json' },
+    headers: { ...CSRF, 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
     signal,
   });

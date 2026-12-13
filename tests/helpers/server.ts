@@ -1,6 +1,7 @@
 import http from 'node:http';
 import type { RouteContext, RouteFn } from '../../src/http/next';
 import * as callback from '../../app/api/v1/auth/google/callback/route';
+import * as logout from '../../app/api/v1/auth/logout/route';
 import * as start from '../../app/api/v1/auth/google/start/route';
 import * as googleIndex from '../../app/api/v1/auth/google/route';
 import * as list from '../../app/api/v1/messages/route';
@@ -42,6 +43,7 @@ interface Route {
 // Mirrors the Next.js file-system routing under app/. Each module is the real route file, so the tests
 // exercise the production adapter (Request in, Response out), not a copy of it.
 const ROUTES: Route[] = [
+  { pattern: /^\/api\/v1\/auth\/logout$/, params: [], module: logout },
   { pattern: /^\/api\/v1\/auth\/google\/start$/, params: [], module: start },
   { pattern: /^\/api\/v1\/auth\/google$/, params: [], module: googleIndex },
   { pattern: /^\/api\/v1\/auth\/google\/callback$/, params: [], module: callback },

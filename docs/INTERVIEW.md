@@ -43,7 +43,7 @@ Say it in this order: client, API, database, Gmail in, Gmail push, AI, cron.
 | **OAuth2** | Lets the user grant my app access to their Gmail without giving me their password. I get an access token (short-lived) and a refresh token (long-lived). |
 | **Access / refresh token** | Access token calls Gmail for about an hour. Refresh token gets new access tokens. The `googleapis` client refreshes automatically. |
 | **Scope** | What I'm allowed to do. I request `gmail.modify` (read, label, send, trash, no permanent delete of the account) plus `openid email` to identify the user. |
-| **JWT** | A signed token (HS256) my API issues after sign-in. The browser sends it as `Authorization: Bearer`. Stateless: the server only needs the secret to verify it. |
+| **JWT** | A signed token (HS256) my API issues after sign-in. It travels in an **HttpOnly cookie** (the browser sends it automatically; scripts cannot read it). API clients can send it as `Authorization: Bearer` instead. Stateless: the server only needs the secret to verify it. |
 | **Pub/Sub** | Google's message queue. Gmail publishes "mailbox changed" to a topic; subscriptions deliver those messages. |
 | **Push subscription** | A subscription that delivers by POSTing to a URL (my webhook). |
 | **Webhook** | A URL an outside service calls when something happens. |
@@ -76,8 +76,8 @@ Sign in with Google or try the demo. Inbox, Starred, Sent, Drafts, Trash, labels
 2. Google redirects back to `/api/v1/auth/google/callback?code=…&state=…`.
 3. I verify `state`, exchange the code for tokens, read the user's email and Google id.
 4. I **encrypt** the refresh token with AES-256-GCM and store it (format `v1:<iv>:<tag>:<ciphertext>`). The account id is bound in as **additional authenticated data**, so a stolen ciphertext cannot be pasted onto another account: decryption fails.
-5. I register the Gmail watch, run the first sync (50 most recent messages), then redirect the browser to the app with a JWT in the URL **fragment** (`#token=`). Fragments are never sent to servers or logged.
-6. The frontend stores the JWT in `localStorage`, strips the fragment from the URL, and sends it as a Bearer header.
+5. I register the Gmail watch, run the first sync (50 most recent messages), then redirect the browser to the app and set the session JWT in an **HttpOnly, SameSite=Lax, Secure cookie** (`mailmind_session`). It is never in a URL, so it can't leak through history, logs or referrers, and page scripts can't read it, so an XSS bug can't steal it.
+6. The frontend keeps no token at all. On load it asks the server "do I have a valid session?" (`GET /settings`); every request carries the cookie automatically plus an `X-Requested-With: mailmind` header (CSRF defence, below). Sign-out calls `POST /auth/logout`, which clears the cookie.
 
 If Google issues no refresh token (user already granted before), I return `OAUTH_NO_REFRESH_TOKEN` and the user signs in again with `prompt=consent`. If tokens are later revoked, calls return `GMAIL_TOKEN_REVOKED` and the account is flagged `reauth_required`.
 
@@ -145,7 +145,7 @@ Vercel cron hits `/api/cron/renew-watch` daily at 06:00 UTC, protected by `CRON_
 | **Handlers independent of Next.js** | Portable and testable; Next is only an adapter | Small adapter layer to maintain |
 | **Contract-first (`CONTRACT.md`)** | One source of truth for routes, errors, columns; tests cite it | Discipline: must amend it with every change |
 | **Service-role key + `user_id` filter** | Server is the only client, so simpler than per-user DB roles | A missing `user_id` filter would be a data leak, so isolation is tested explicitly |
-| **JWT in localStorage** | Simple SPA flow | Readable by injected script (XSS); mitigated by sandboxed iframe for HTML mail and no inline third-party scripts; httpOnly cookies would be stronger |
+| **JWT in an HttpOnly cookie** | Scripts can't read it, so XSS can't steal the session; it never appears in a URL | Cookies are sent automatically, so CSRF must be handled (SameSite=Lax plus a required custom header on non-GET requests); the session is stateless, so logout only removes the cookie and can't revoke an already-issued token |
 | **Client-held chat history** | Server stays stateless, nothing to store | Client can send fake history (it only affects their own answers; validated for shape and length) |
 | **Opt-in AI** | Clear privacy story | One extra click |
 | **Claude Haiku-class model** | Cheap and fast for retrieval Q&A | Less capable on complex reasoning than larger models |
@@ -169,7 +169,7 @@ Vercel cron hits `/api/cron/renew-watch` daily at 06:00 UTC, protected by `CRON_
 
 1. Refresh tokens encrypted at rest (AES-256-GCM, random IV per value, account id as AAD, versioned format for key rotation).
 2. No secrets in code; env vars only; `.env` git-ignored; template is `.env.example`.
-3. JWT on every route except the OAuth start/callback, the demo session, and the webhook (own secret).
+3. Session JWT (HttpOnly cookie, or Bearer for API clients) on every route except the OAuth start/callback, logout, the demo session, and the webhook (own secret). **CSRF defence:** SameSite=Lax (cookie withheld from cross-site POSTs) plus a required `X-Requested-With: mailmind` header on any cookie-authenticated request that isn't GET/HEAD; a cross-site page can't add that header without a CORS preflight, which is refused.
 4. OAuth `state` is signed and expires (CSRF).
 5. Webhook secret compared in constant time.
 6. Every query filtered by `user_id`; isolation tests (same ids in two accounts never leak).
@@ -181,7 +181,7 @@ Vercel cron hits `/api/cron/renew-watch` daily at 06:00 UTC, protected by `CRON_
 12. Cron protected by a secret.
 13. Minimal Gmail scope for the features needed (`gmail.modify`).
 
-**Honest gaps:** JWT in localStorage; no refresh-token rotation for the app's own session; no audit log;  embeddings and email text are stored unencrypted in the DB (only tokens are encrypted), protected by Supabase access controls.
+**Honest gaps:** sessions are stateless JWTs, so there's no server-side revocation (logout just clears the cookie, and the token stays valid until it expires in 7 days); no refresh-token rotation for the app's own session; no audit log;  embeddings and email text are stored unencrypted in the DB (only tokens are encrypted), protected by Supabase access controls.
 
 ---
 
@@ -259,11 +259,14 @@ AES-256-GCM with a random IV and the account id as authenticated data; key from 
 **Why GCM and why AAD?**
 GCM gives encryption plus integrity. AAD binds the ciphertext to its account, so it can't be moved to another row.
 
-**Why put the JWT in the URL fragment?**
-Fragments aren't sent to servers or written to access logs, and I remove it from the address bar immediately.
+**Why a cookie and not localStorage?**
+localStorage is readable by any script on the page, so one XSS bug would let an attacker steal the session. An HttpOnly cookie can't be read by scripts at all. I started with a token in the URL fragment plus localStorage and moved to cookies once the rest was stable; the trade-off is that I then had to handle CSRF.
 
-**Isn't localStorage unsafe?**
-Yes, an XSS could read it. Mitigations: HTML mail is in a sandboxed iframe, no third-party scripts. The stronger design is httpOnly, SameSite cookies, which I'd move to.
+**What about CSRF now that you use cookies?**
+Three layers: the cookie is SameSite=Lax so browsers don't send it on cross-site POSTs; any cookie-authenticated request that changes data must also carry `X-Requested-With: mailmind`, which a cross-site page can't set without a CORS preflight; and CORS only allows my own origin. HTML mail also renders in a sandboxed iframe, so a malicious email can't run script in the first place.
+
+**Can you revoke a session?**
+Not individually: the session is a stateless JWT (7 days). Logout clears the browser's cookie. If I needed revocation I'd add a session table or a token-version column on the user and check it on each request.
 
 **How does semantic search work?**
 Emails are chunked and embedded into 384-d vectors stored in pgvector. A query is embedded the same way and compared by inner product on normalised vectors (cosine similarity) via an HNSW index, filtered to the user's rows.
@@ -333,7 +336,7 @@ Contract-first plus fakes lets you move fast without breaking things; security i
 
 ## 18. Numbers cheat sheet
 
-329 unit tests · 196 integration tests · 6 browser tests · 384-d embeddings · chunk 1,200 chars, 150 overlap, max 6 per email · initial sync 50 messages · stale threshold 60 s · cron daily 06:00 UTC · watch expires every 7 days (renewed when under 24 h) · AI limits 30/min search, 10/min model calls · daily tokens 100,000 (demo 15,000) · demo: 24 h lifetime, 12 sessions/hour, about 190 sample emails · attachments up to 25 MB · up to 10 chat turns of history · 6 source emails per answer.
+337 unit tests · 196 integration tests · 6 browser tests · 384-d embeddings · chunk 1,200 chars, 150 overlap, max 6 per email · initial sync 50 messages · stale threshold 60 s · cron daily 06:00 UTC · watch expires every 7 days (renewed when under 24 h) · AI limits 30/min search, 10/min model calls · daily tokens 100,000 (demo 15,000) · demo: 24 h lifetime, 12 sessions/hour, about 190 sample emails · attachments up to 25 MB · up to 10 chat turns of history · 6 source emails per answer.
 
 ---
 
@@ -410,7 +413,7 @@ Part one explained how the product works. Part two covers everything around it: 
 
 ## 23. Full API reference (base path `/api/v1`)
 
-Auth: `Authorization: Bearer <JWT>` on everything except the OAuth routes, the demo session, the webhook, and the cron (own secret).
+Auth: the `mailmind_session` HttpOnly cookie (or `Authorization: Bearer <JWT>` for API clients) on everything except the OAuth routes, the demo session, the webhook, and the cron (own secret).
 
 | Area | Routes |
 |---|---|
@@ -480,7 +483,7 @@ CONTRACT.md               the spec: routes, errors, data model, env vars
 
 ## 26. Frontend details worth knowing
 
-- Client-side app in Next.js; token from the `#token=` fragment is stored in `localStorage` and attached by one `api()` helper that also handles 401 (clear token, reload) and maps error codes to friendly messages.
+- Client-side app in Next.js; no token in JavaScript at all: the session is an HttpOnly cookie, and one `api()` helper adds the CSRF header, handles a 401 by showing the landing page, and maps error codes to friendly messages.
 - `MailApp` owns state (folder, selected thread, AI on/off, demo flag); `MessageList`, `Reader`, `Compose`, `Overlays` are presentational pieces.
 - `EmailFrame` renders HTML mail inside a **sandboxed iframe** so email markup cannot run scripts or touch the app.
 - Streaming chat: `streamPost` reads the response body, `drainSse` splits it into events, each `token` event appends to the current answer, `[n]` markers become citation buttons.

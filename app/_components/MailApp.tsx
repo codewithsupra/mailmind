@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { api, ApiClientError, captureTokenFromUrl, clearToken, friendlyError, signInUrl, startDemo } from '../../lib/api';
+import { api, ApiClientError, friendlyError, hasSession, SIGNED_OUT_EVENT, signInUrl, signOut, startDemo } from '../../lib/api';
 import { quoted, replySubject } from '../../lib/format';
 import type { ComposeInit, LabelInfo, Message, Priority } from '../../lib/types';
 import { Compose } from './Compose';
@@ -30,7 +30,13 @@ const EMPTY: Record<string, string> = {
 
 export function MailApp() {
   const [authed, setAuthed] = useState<boolean | null>(null);
-  useEffect(() => setAuthed(captureTokenFromUrl()), []);
+  useEffect(() => {
+    window.localStorage.removeItem('mailmind.token'); // from before sessions moved to an HttpOnly cookie
+    void hasSession().then(setAuthed);
+    const gone = (): void => setAuthed(false);
+    window.addEventListener(SIGNED_OUT_EVENT, gone);
+    return () => window.removeEventListener(SIGNED_OUT_EVENT, gone);
+  }, []);
   if (authed === null) return null;
   if (!authed) return <Landing />;
   return <Mail />;
@@ -286,7 +292,7 @@ function Mail() {
       {demo && (
         <div className="demo-bar" role="status">
           <span>You are in the <strong>demo mailbox</strong>: sample mail, nothing is really sent, it resets after 24 hours.</span>
-          <button className="btn small primary" onClick={() => { clearToken(); window.location.href = signInUrl(); }}>Use my own Gmail</button>
+          <button className="btn small primary" onClick={() => void signOut().then(() => { window.location.href = signInUrl(); })}>Use my own Gmail</button>
         </div>
       )}
     <div className="app" data-reading={selected !== null}>
@@ -374,7 +380,7 @@ function Mail() {
         <AiOverlay aiEnabled={aiEnabled} initial={overlay} onClose={() => setOverlay(null)} onOpen={open} onEnableAi={() => setOverlay('settings')} onTriage={() => void triage()} />
       )}
       {overlay === 'settings' && (
-        <SettingsModal aiEnabled={aiEnabled} email={null} onClose={() => setOverlay(null)} onToggleAi={(v) => void setAi(v)} onSignOut={() => { clearToken(); window.location.reload(); }} />
+        <SettingsModal aiEnabled={aiEnabled} email={null} onClose={() => setOverlay(null)} onToggleAi={(v) => void setAi(v)} onSignOut={() => void signOut().then(() => window.location.reload())} />
       )}
 
       <div className="toasts" role="status" aria-live="polite">

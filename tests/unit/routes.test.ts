@@ -151,14 +151,17 @@ describe('GET /api/v1/auth/google/callback', () => {
     }
   });
 
-  it('on success runs the 50-message initial sync and redirects with the JWT in the fragment', async () => {
+  it('on success runs the 50-message initial sync and redirects with the session in an HttpOnly cookie', async () => {
     h.mailbox.inbox = Array.from({ length: 80 }, (_, i) => providerMessage(`in${i}`));
     const res = await get({ code: 'good', state: state() });
     expect(res.status).toBe(302);
     const location = new URL(res.headers.location);
     expect(location.origin).toBe(FRONTEND);
     expect(location.search).toBe(''); // never in the query string
-    const token = new URLSearchParams(location.hash.slice(1)).get('token') as string;
+    expect(location.hash).toBe(''); // nor in the fragment: scripts and logs never see it
+    const cookie = String(([] as string[]).concat(res.headers['set-cookie'])[0]);
+    expect(cookie).toMatch(/; HttpOnly; SameSite=Lax; Path=\/; Max-Age=604800/);
+    const token = /^mailmind_session=([^;]+)/.exec(cookie)![1];
     const claims = verifyAt(token) as { sub: string; exp: number; iat: number };
     expect(claims.sub).toBe('u1');
     expect(claims.exp - claims.iat).toBe(7 * 24 * 3600);

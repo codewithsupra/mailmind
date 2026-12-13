@@ -2,7 +2,8 @@ import type { App } from '../app';
 import { withMailbox } from '../app';
 import { ApiError } from '../http/envelope';
 import { queryValue, type Handler } from '../http/types';
-import { signOAuthState, signSessionToken, verifyOAuthState } from '../middleware/auth';
+import { clearedSessionCookie, sessionCookie, signOAuthState, signSessionToken, verifyOAuthState } from '../middleware/auth';
+import { SESSION_SECONDS } from '../middleware/auth';
 import { runInitialSync } from '../sync';
 
 /** GET /api/v1/auth/google/start: 302 to Google's consent page with a signed, 10-minute `state`. */
@@ -16,7 +17,7 @@ export function startHandler(getApp: () => App): Handler {
 
 /**
  * GET /api/v1/auth/google/callback: verifies `state`, exchanges the code, stores encrypted tokens, registers the
- * watch, runs the 50-message initial sync, then redirects to FRONTEND_URL/#token=<jwt>. Errors are JSON, never redirects.
+ * watch, runs the 50-message initial sync, then redirects to FRONTEND_URL with the session in an HttpOnly cookie (never in the URL). Errors are JSON, never redirects.
  */
 export function callbackHandler(getApp: () => App): Handler {
   return async (req) => {
@@ -37,6 +38,13 @@ export function callbackHandler(getApp: () => App): Handler {
     );
 
     const token = signSessionToken(user.id, app.config.jwtSecret, app.now());
-    return { status: 302, headers: { Location: `${app.config.frontendUrl}/#token=${token}` } };
+    return { status: 302, headers: { Location: `${app.config.frontendUrl}/`, 'Set-Cookie': sessionCookie(token, SESSION_SECONDS, isSecure(app)) } };
   };
+}
+
+const isSecure = (app: App): boolean => app.config.frontendUrl.startsWith('https://');
+
+/** POST /api/v1/auth/logout: clears the session cookie. Needs no session, and is safe to repeat. */
+export function logoutHandler(getApp: () => App): Handler {
+  return async () => ({ status: 204, headers: { 'Set-Cookie': clearedSessionCookie(isSecure(getApp())) } });
 }
