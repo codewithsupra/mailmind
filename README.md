@@ -136,7 +136,7 @@ npm run typecheck && npm run lint
 eval "$(npm run -s stack:up)"   # local Postgres + pgvector + PostgREST in Docker
 npm test                        # unit (fakes) then integration (real Postgres, Gmail faked)
 npm run stack:down
-npm run test:e2e                  # 6 browser tests of the real UI through the demo (needs Playwright's Chromium)
+npm run test:e2e                  # 8 browser tests of the real UI through the demo (needs Playwright's Chromium)
 ```
 
 337 unit tests and 196 integration tests. Supabase is never mocked in the integration suite; only Gmail and Claude are. The suite fails, rather than skips, when the database is missing or differs from the contract.

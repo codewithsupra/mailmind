@@ -191,7 +191,7 @@ Vercel cron hits `/api/cron/renew-watch` daily at 06:00 UTC, protected by `CRON_
 - **Integration (196):** the same routes against a real Postgres + pgvector + PostgREST in Docker. Supabase is never mocked here; only Gmail and Claude are faked. Fails (never skips) if the schema differs from the contract.
 - **CI (GitHub Actions):** typecheck, lint (no `any`), unit, integration, build on every push.
 - **Why fakes plus a real DB:** fakes make logic tests fast; the real DB catches SQL, index and RPC mistakes that fakes cannot.
-- **Browser E2E (6, Playwright):** drive the real UI through the demo mailbox (landing, open a thread, keyboard shortcuts, semantic search, compose stays in the sandbox, phone layout). Run manually or from a manual GitHub workflow, because they use live demo sessions (12/hour limit).
+- **Browser E2E (8, Playwright):** drive the real UI through the demo mailbox (landing, open a thread, keyboard shortcuts, semantic search, compose stays in the sandbox, phone layout, HttpOnly cookie, sign-out). Run manually or from a manual GitHub workflow, because they use live demo sessions (12/hour limit).
 - **What isn't tested:** real Gmail and real Claude calls in CI (cost, secrets); I verified those manually.
 
 ---
@@ -336,7 +336,7 @@ Contract-first plus fakes lets you move fast without breaking things; security i
 
 ## 18. Numbers cheat sheet
 
-337 unit tests · 196 integration tests · 6 browser tests · 384-d embeddings · chunk 1,200 chars, 150 overlap, max 6 per email · initial sync 50 messages · stale threshold 60 s · cron daily 06:00 UTC · watch expires every 7 days (renewed when under 24 h) · AI limits 30/min search, 10/min model calls · daily tokens 100,000 (demo 15,000) · demo: 24 h lifetime, 12 sessions/hour, about 190 sample emails · attachments up to 25 MB · up to 10 chat turns of history · 6 source emails per answer.
+337 unit tests · 196 integration tests · 8 browser tests · 384-d embeddings · chunk 1,200 chars, 150 overlap, max 6 per email · initial sync 50 messages · stale threshold 60 s · cron daily 06:00 UTC · watch expires every 7 days (renewed when under 24 h) · AI limits 30/min search, 10/min model calls · daily tokens 100,000 (demo 15,000) · demo: 24 h lifetime, 12 sessions/hour, about 190 sample emails · attachments up to 25 MB · up to 10 chat turns of history · 6 source emails per answer.
 
 ---
 

@@ -19,8 +19,9 @@ async function open(page: Page): Promise<void> {
 test('landing offers a one-click demo and starts it', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: /demo/i }).first().click();
-  await expect(page.getByText('demo mailbox', { exact: false })).toBeVisible();
-  await expect(page.getByRole('listbox', { name: 'Messages' }).getByRole('option').first()).toBeVisible();
+  // Cloning a mailbox on a cold server can take several seconds, so this one waits longer than the default.
+  await expect(page.getByText('demo mailbox', { exact: false })).toBeVisible({ timeout: 25_000 });
+  await expect(page.getByRole('listbox', { name: 'Messages' }).getByRole('option').first()).toBeVisible({ timeout: 15_000 });
 });
 
 test('opens a thread and shows every message in it', async ({ page }) => {
