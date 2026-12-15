@@ -14,7 +14,7 @@ Searching "when is my flight to Portugal" finds the flight confirmation, the vis
 
 ## What it does
 
-- **A real mail client.** Inbox, Starred, Sent, Drafts, Trash and your own labels. Threads, reply in thread, drafts, attachments up to 25 MB, star, archive, trash, read and unread, keyboard shortcuts (`j` `k` `r` `e` `#` `u` `c` `/`), and a single-column layout on phones.
+- **A real mail client.** Inbox, Starred, Sent, Drafts, Trash and your own labels. Threads, reply in thread, drafts, attachments up to 25 MB, star, archive, trash, read and unread, multi-select with bulk actions, keyboard shortcuts (`j` `k` `r` `e` `#` `u` `x` `c` `/`), and a single-column layout on phones.
 - **Stays in sync without polling.** Gmail pushes changes through Pub/Sub to a webhook, and the server applies only the delta. A once-a-day job renews the watch and catches accounts whose notifications were dropped.
 - **Search by meaning.** Mail is embedded inside your own Supabase project (no third party sees it for search) and searched with pgvector.
 - **AI features on top (opt-in, off by default).** Streaming chat over your mailbox (answers appear word by word, with clickable `[n]` citations and follow-up questions), grounded Q&A, thread summaries with action items, reply drafts, an inbox digest by topic, and priority triage. Every AI call is rate limited and counted against a daily token budget.
@@ -136,7 +136,7 @@ npm run typecheck && npm run lint
 eval "$(npm run -s stack:up)"   # local Postgres + pgvector + PostgREST in Docker
 npm test                        # unit (fakes) then integration (real Postgres, Gmail faked)
 npm run stack:down
-npm run test:e2e                  # 8 browser tests of the real UI through the demo (needs Playwright's Chromium)
+npm run test:e2e                  # 9 browser tests of the real UI through the demo (needs Playwright's Chromium)
 ```
 
 337 unit tests and 196 integration tests. Supabase is never mocked in the integration suite; only Gmail and Claude are. The suite fails, rather than skips, when the database is missing or differs from the contract.

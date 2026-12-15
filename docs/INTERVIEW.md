@@ -65,7 +65,7 @@ Say it in this order: client, API, database, Gmail in, Gmail push, AI, cron.
 
 ## 6. Feature walkthrough (what the user can do)
 
-Sign in with Google or try the demo. Inbox, Starred, Sent, Drafts, Trash, labels. Open a thread, reply, compose, save drafts, attach files (up to 25 MB). Star, archive, trash, mark read/unread, keyboard shortcuts (`j` `k` `r` `e` `#` `u` `c` `/`). Cmd-K / `/` opens AI search. Search by meaning, ask your mailbox (streaming chat with clickable citations), digest (topics across the inbox), summarize a thread with action items, draft a reply, find related mail, prioritize unread. Settings: AI on/off.
+Sign in with Google or try the demo. Inbox, Starred, Sent, Drafts, Trash, labels. Open a thread, reply, compose, save drafts, attach files (up to 25 MB). Star, archive, trash, mark read/unread, multi-select (checkboxes, shift-click a range) with bulk actions, keyboard shortcuts (`j` `k` `r` `e` `#` `u` `x` `c` `/`). Cmd-K / `/` opens AI search. Search by meaning, ask your mailbox (streaming chat with clickable citations), digest (topics across the inbox), summarize a thread with action items, draft a reply, find related mail, prioritize unread. Settings: AI on/off.
 
 ---
 
@@ -191,14 +191,14 @@ Vercel cron hits `/api/cron/renew-watch` daily at 06:00 UTC, protected by `CRON_
 - **Integration (196):** the same routes against a real Postgres + pgvector + PostgREST in Docker. Supabase is never mocked here; only Gmail and Claude are faked. Fails (never skips) if the schema differs from the contract.
 - **CI (GitHub Actions):** typecheck, lint (no `any`), unit, integration, build on every push.
 - **Why fakes plus a real DB:** fakes make logic tests fast; the real DB catches SQL, index and RPC mistakes that fakes cannot.
-- **Browser E2E (8, Playwright):** drive the real UI through the demo mailbox (landing, open a thread, keyboard shortcuts, semantic search, compose stays in the sandbox, phone layout, HttpOnly cookie, sign-out). Run manually or from a manual GitHub workflow, because they use live demo sessions (12/hour limit).
+- **Browser E2E (9, Playwright):** drive the real UI through the demo mailbox (landing, open a thread, keyboard shortcuts, semantic search, compose stays in the sandbox, phone layout, HttpOnly cookie, sign-out, multi-select). Run manually or from a manual GitHub workflow, because they use live demo sessions (12/hour limit).
 - **What isn't tested:** real Gmail and real Claude calls in CI (cost, secrets); I verified those manually.
 
 ---
 
 ## 12. Frontend
 
-Next.js App Router, React 19, client-side app (the data is per-user and authenticated, so server rendering buys little). "VibeMail Glass" design: dark glass panels, monospace type, accessible focus states, keyboard shortcuts, `aria-live` regions for AI results, `prefers-reduced-motion` respected. Three panes on desktop, single column on mobile. Optimistic updates for read/star/archive.
+Next.js App Router, React 19, client-side app (the data is per-user and authenticated, so server rendering buys little). "VibeMail Glass" design: dark glass panels, monospace type, accessible focus states, keyboard shortcuts, `aria-live` regions for AI results, `prefers-reduced-motion` respected. Three panes on desktop, single column on mobile. Optimistic updates for read/unread. Multi-select applies bulk actions to several messages at once.
 
 ---
 
@@ -317,7 +317,7 @@ Queue webhook processing, partition or shard by user, async embedding workers, r
 Pick one you can tell well, for example: seeding embeddings failed with HTTP 546 from the Edge runtime under load; I found it was transient and batch-size related, added retries with backoff and reduced the batch to 8, and added tests with an injectable sleep so retries don't slow the suite.
 
 **What would you do next?**
-httpOnly cookies, Sentry and structured logs, browser E2E tests, multi-select, and a second provider.
+A batch endpoint for star, archive and trash, server-side session revocation, Google OAuth verification, and a second provider.
 
 **What did you learn?**
 Contract-first plus fakes lets you move fast without breaking things; security is mostly boring discipline (scoping queries, validating output, limiting authority); and the cheapest AI safety is not giving the model power it doesn't need.
@@ -329,14 +329,14 @@ Contract-first plus fakes lets you move fast without breaking things; security i
 - "Does the AI read all my mail?" No. Only the top relevant excerpts for a question go to Claude, and only when AI is on and you ask.
 - "Is it sending my mail to OpenAI?" No. Anthropic's Claude for answers; embeddings are computed inside my own Supabase project.
 - "Can the demo send real email?" No. The demo mailbox never calls Gmail.
-- "Is it production-ready?" It is a well-tested, deployed portfolio system. Production would need Google verification, httpOnly sessions, observability, and a security review.
+- "Is it production-ready?" It is a well-tested, deployed portfolio system. Production would need Google verification, session revocation, and a security review.
 - "Did AI write this?" Be honest: you used AI assistance, you made the decisions, and this guide is what lets you explain and defend every one of them. Be ready to open any file and walk through it.
 
 ---
 
 ## 18. Numbers cheat sheet
 
-337 unit tests · 196 integration tests · 8 browser tests · 384-d embeddings · chunk 1,200 chars, 150 overlap, max 6 per email · initial sync 50 messages · stale threshold 60 s · cron daily 06:00 UTC · watch expires every 7 days (renewed when under 24 h) · AI limits 30/min search, 10/min model calls · daily tokens 100,000 (demo 15,000) · demo: 24 h lifetime, 12 sessions/hour, about 190 sample emails · attachments up to 25 MB · up to 10 chat turns of history · 6 source emails per answer.
+337 unit tests · 196 integration tests · 9 browser tests · 384-d embeddings · chunk 1,200 chars, 150 overlap, max 6 per email · initial sync 50 messages · stale threshold 60 s · cron daily 06:00 UTC · watch expires every 7 days (renewed when under 24 h) · AI limits 30/min search, 10/min model calls · daily tokens 100,000 (demo 15,000) · demo: 24 h lifetime, 12 sessions/hour, about 190 sample emails · attachments up to 25 MB · up to 10 chat turns of history · 6 source emails per answer.
 
 ---
 
@@ -487,6 +487,7 @@ CONTRACT.md               the spec: routes, errors, data model, env vars
 - `MailApp` owns state (folder, selected thread, AI on/off, demo flag); `MessageList`, `Reader`, `Compose`, `Overlays` are presentational pieces.
 - `EmailFrame` renders HTML mail inside a **sandboxed iframe** so email markup cannot run scripts or touch the app.
 - Streaming chat: `streamPost` reads the response body, `drainSse` splits it into events, each `token` event appends to the current answer, `[n]` markers become citation buttons.
+- Multi-select: `MailApp` keeps a set of checked ids and a shift-click anchor. Read/unread use the batch endpoints (100 ids per call); star, archive and trash send one request per message in parallel with `Promise.allSettled`, so one failure does not hide the others, and the failed rows stay selected for a retry. Trade-off: N requests for N messages; a batch endpoint is the next step.
 - Accessibility: roles and labels on lists, dialogs and tabs, `aria-live` for AI results, visible focus, reduced-motion respected, keyboard shortcuts.
 - Design: the "VibeMail Glass" system documented in `docs/design-system` (dark glass panels, monospace type, one accent colour).
 
@@ -494,7 +495,7 @@ CONTRACT.md               the spec: routes, errors, data model, env vars
 
 1. Visitor clicks "Try the demo"; the browser POSTs `/demo/session`.
 2. Server checks the global limit (12 per hour), creates a user `demo:<uuid>`, calls `clone_demo_mailbox` to copy the template mailbox (messages, labels, vectors) and shifts dates so the newest mail is recent.
-3. Server returns a 24-hour JWT; the browser stores it and loads the app.
+3. Server sets a 24-hour JWT in an HttpOnly cookie and the browser loads the app.
 4. All requests use normal handlers, but the mailbox implementation is the `DemoMailbox`, which reads and writes only the database.
 5. Banner explains it is sample mail; "Use my own Gmail" starts real OAuth.
 6. Daily cron deletes expired demo users and their data.
@@ -511,6 +512,7 @@ CONTRACT.md               the spec: routes, errors, data model, env vars
 | ts-node standalone script failed to compile | Compiler options differed from the project's | Pass explicit options (including `rootDir`) in the script command |
 | Screenshots of the live demo showed an empty list | Captured before the list loaded | Waited for the list, then captured |
 | Streaming test failed under Jest | Dynamic `import()` needs a flag in this setup | Used a static import of the mocked SDK |
+| Shift-click selected one row, not a range | The React state updater ran after the anchor ref had already moved | Copy the ref into a local before calling `setState`; a browser test covers it |
 | Chat rate-limit test failed | Earlier calls had already used the per-minute budget | Reset the counters between phases of the test |
 
 ## 29. Cost and limits
